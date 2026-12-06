@@ -745,11 +745,18 @@ async function bake() {
       outputPaths = [];
       if (data.outputs) {
         outputPaths = data.outputs;
-        outputEl.innerHTML = '<div class="multi-preview">' + data.outputs.map(path => `<img src="${convertFileSrc(path)}" alt="Output" />`).join('') + '</div>';
+        outputEl.innerHTML = '<div class="multi-preview">' + data.outputs.map((path, i) => `<img src="${convertFileSrc(path)}" alt="Output" data-path="${path.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" />`).join('') + '</div>';
       } else if (data.output) {
         outputPaths = [data.output];
-        outputEl.innerHTML = `<div class="multi-preview"><img src="${convertFileSrc(data.output)}" alt="Output" /></div>`;
+        outputEl.innerHTML = `<div class="multi-preview"><img src="${convertFileSrc(data.output)}" alt="Output" data-path="${data.output.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" /></div>`;
       }
+      outputEl.querySelectorAll('.output-image-clickable').forEach(img => {
+        img.addEventListener('click', async () => {
+          const p = img.getAttribute('data-path');
+          if (!p) return;
+          try { await invoke('open_file', { path: p }); } catch (e) { console.error('Open failed:', e); }
+        });
+      });
       outputEl.classList.remove('error');
       updateOutputButtons();
       playNotificationSound();
@@ -926,14 +933,18 @@ document.getElementById('pipeline-select').addEventListener('change', async (e) 
   }
 });
 
-document.getElementById('download-output-btn').addEventListener('click', () => {
-  outputPaths.forEach((path, index) => {
-    const ext = path.split('.').pop() || 'png';
-    const a = document.createElement('a');
-    a.href = convertFileSrc(path);
-    a.download = `output-${index + 1}.${ext}`;
-    a.click();
-  });
+document.getElementById('download-output-btn').addEventListener('click', async () => {
+  if (outputPaths.length === 0) return;
+  for (const path of outputPaths) {
+    try {
+      const saved = await invoke('save_output_as', { sourcePath: path });
+      if (saved === null || saved === undefined) break; // cancelled
+    } catch (err) {
+      console.error('Save failed:', err);
+      alert('Failed to save image: ' + err);
+      break;
+    }
+  }
 });
 
 document.getElementById('use-output-as-input-btn').addEventListener('click', async () => {

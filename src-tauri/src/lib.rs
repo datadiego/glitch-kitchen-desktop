@@ -6,6 +6,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(0); // 0 = auto
@@ -286,6 +288,33 @@ fn get_max_threads() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
 }
 
+#[tauri::command]
+async fn open_file(path: String, app: tauri::AppHandle) -> Result<(), String> {
+    app.opener().open_path(path, None::<String>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_output_as(source_path: String, app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let source = PathBuf::from(&source_path);
+    if !source.exists() {
+        return Err("File not found".into());
+    }
+    let default_name = source.file_name().and_then(|n| n.to_str()).unwrap_or("output.png").to_string();
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("png").to_string();
+    let file_path = app.dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("Image", &[&ext, "png", "jpg", "jpeg", "gif", "webp"])
+        .blocking_save_file();
+
+    let Some(dest) = file_path else {
+        return Ok(None); // user cancelled
+    };
+    let dest_path = dest.into_path().map_err(|e| e.to_string())?;
+    fs::copy(&source, &dest_path).map_err(|e| e.to_string())?;
+    Ok(Some(dest_path.to_string_lossy().to_string()))
+}
+
 fn run_magick(args: &[String]) -> Result<(), String> {
     let threads = magick_threads();
     let out = Command::new("magick")
@@ -315,28 +344,55 @@ fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
     recipe.iter().find(|op| op.id == "format").and_then(|op| op.args.get("type")).and_then(|v| v.as_str()).map(|s| s.to_string())
 }
 
-fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path) -> Result<String, String> {
+fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, _final_ext: &str, client_dir: &Path) -> Result<String, String> {
     if pipeline.recipe.is_empty() { return Ok(input.to_string()); }
-    let explicit = format_arg(&pipeline.recipe);
-    let ext = explicit.unwrap_or_else(|| if has_quality(&pipeline.recipe) { "jpg".into() } else { final_ext.into() });
+    let repeat = pipeline.repeat.max(1);
+
+    // Optimization: collapse repeats into fewer magick invocations.
+    // Each repeat used to be 1 process + 1 encode/decode. Now we batch repeats into chunks,
+    // preserving per-iteration random resolution (build_magick_command resolves randoms on each call).
+    // Chunking avoids OS arg-length limits on very large loops.
+    // Estimate args per iteration; keep chunks comfortably under arg/size limits.
+    // (build once just to estimate size; actual args are built per-iteration to preserve randoms)
+    let per_iter = build_magick_command(&pipeline.recipe).len().max(1);
+    let chunk_size = (2000 / per_iter).clamp(1, 200) as u32;
+
+    if repeat <= chunk_size {
+        let mut magick_args: Vec<String> = vec![input.to_string()];
+        for _ in 0..repeat {
+            magick_args.extend(build_magick_command(&pipeline.recipe));
+        }
+        magick_args.push(output_path.to_string());
+        run_magick(&magick_args)?;
+        return Ok(output_path.to_string());
+    }
+
     let mut current = input.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
-    let repeat = pipeline.repeat.max(1);
-    for i in 0..repeat {
-        let is_last = i == repeat - 1;
-        let temp_output = if is_last { output_path.to_string() } else {
-            let p = client_dir.join(format!("temp-{}-{}.{}", uid(), i, ext));
+    let mut done: u32 = 0;
+    while done < repeat {
+        let n = (repeat - done).min(chunk_size);
+        let is_last = done + n >= repeat;
+        let temp_output = if is_last {
+            output_path.to_string()
+        } else {
+            // Use MIFF for intermediate chunks: faster/lossless than re-encoding PNG/JPG.
+            let p = client_dir.join(format!("temp-{}-{}.miff", uid(), done));
             temp_files.push(p.clone());
             p.to_string_lossy().to_string()
         };
+
         let mut magick_args: Vec<String> = vec![current.clone()];
-        magick_args.extend(build_magick_command(&pipeline.recipe));
+        for _ in 0..n {
+            magick_args.extend(build_magick_command(&pipeline.recipe));
+        }
         magick_args.push(temp_output.clone());
         if let Err(e) = run_magick(&magick_args) {
             for f in &temp_files { let _ = fs::remove_file(f); }
             return Err(e);
         }
         if !is_last { current = temp_output; }
+        done += n;
     }
     for f in &temp_files { let _ = fs::remove_file(f); }
     Ok(output_path.to_string())
@@ -633,6 +689,7 @@ fn generate_script(pipelines: Vec<Pipeline>) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_operations,
             list_pipelines,
@@ -642,7 +699,9 @@ pub fn run() {
             generate_script,
             set_thread_limit,
             get_thread_limit,
-            get_max_threads
+            get_max_threads,
+            open_file,
+            save_output_as
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

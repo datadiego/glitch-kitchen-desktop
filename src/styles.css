@@ -1011,3 +1011,6 @@ header p {
 .setting-value { color: #7CFF9B; font-size: 12px; }
 .setting-range { width: 100%; }
 .setting-range-hint { display: flex; justify-content: space-between; font-size: 11px; color: #777; }
+
+.output-image-clickable { cursor: zoom-in; }
+.output-image-clickable:hover { opacity: 0.92; }
