@@ -35,6 +35,14 @@
           <input type="checkbox" id="sound-enabled" checked>
           Sound
         </label>
+        <div class="setting-item setting-item-col">
+          <div class="setting-row-top">
+            <span>ImageMagick threads</span>
+            <span id="thread-limit-value" class="setting-value">auto</span>
+          </div>
+          <input type="range" id="thread-limit" min="0" max="8" value="0" class="setting-range">
+          <div class="setting-range-hint"><span>0 (auto)</span><span id="thread-limit-max">max</span></div>
+        </div>
       </div>
     </div>
     

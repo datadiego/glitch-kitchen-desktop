@@ -1005,3 +1005,9 @@ header p {
   color: #9aa0a6;
   font-size: 13px;
 }
+
+.setting-item-col { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.setting-row-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.setting-value { color: #7CFF9B; font-size: 12px; }
+.setting-range { width: 100%; }
+.setting-range-hint { display: flex; justify-content: space-between; font-size: 11px; color: #777; }

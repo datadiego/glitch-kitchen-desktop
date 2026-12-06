@@ -3,11 +3,12 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(0); // 0 = auto
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -261,13 +262,49 @@ pub fn build_magick_command(operations: &[OperationRecipe]) -> Vec<String> {
     parts
 }
 
+fn magick_threads() -> String {
+    let configured = THREAD_LIMIT.load(Ordering::Relaxed);
+    if configured > 0 {
+        return configured.to_string();
+    }
+    std::thread::available_parallelism().map(|n| n.get().to_string()).unwrap_or_else(|_| "4".to_string())
+}
+
+#[tauri::command]
+fn set_thread_limit(threads: usize) -> usize {
+    THREAD_LIMIT.store(threads, Ordering::Relaxed);
+    threads
+}
+
+#[tauri::command]
+fn get_thread_limit() -> usize {
+    THREAD_LIMIT.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn get_max_threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
+}
+
 fn run_magick(args: &[String]) -> Result<(), String> {
-    let out = Command::new("magick").args(args).output().map_err(|e| format!("Failed to run magick: {}", e))?;
+    let threads = magick_threads();
+    let out = Command::new("magick")
+        .args(args)
+        .env("MAGICK_THREAD_LIMIT", &threads)
+        .env("OMP_NUM_THREADS", &threads)
+        .output()
+        .map_err(|e| format!("Failed to run magick: {}", e))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).to_string()) }
 }
 
 fn run_magick_output(args: &[String]) -> Result<String, String> {
-    let out = Command::new("magick").args(args).output().map_err(|e| format!("Failed to run magick: {}", e))?;
+    let threads = magick_threads();
+    let out = Command::new("magick")
+        .args(args)
+        .env("MAGICK_THREAD_LIMIT", &threads)
+        .env("OMP_NUM_THREADS", &threads)
+        .output()
+        .map_err(|e| format!("Failed to run magick: {}", e))?;
     if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).to_string()) } else { Err(String::from_utf8_lossy(&out.stderr).to_string()) }
 }
 
@@ -353,11 +390,27 @@ fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &
             if d > 0 { d } else { 10 }
         }).collect();
 
-        let mut processed: Vec<String> = Vec::new();
-        for (i, frame) in frames.iter().enumerate() {
-            let frame_out = frames_dir.join(format!("out-{}.png", i));
-            let r = apply_pipelines(&frame.to_string_lossy(), pipelines, &frame_out.to_string_lossy(), "png", client_dir)?;
-            processed.push(r);
+        let mut processed: Vec<String> = vec![String::new(); frames.len()];
+        let max_jobs = std::thread::available_parallelism().map(|n| n.get().clamp(2, 4)).unwrap_or(2);
+        let mut i = 0;
+        while i < frames.len() {
+            let end = (i + max_jobs).min(frames.len());
+            let mut handles = Vec::new();
+            for idx in i..end {
+                let frame = frames[idx].clone();
+                let frame_out = frames_dir.join(format!("out-{}.png", idx));
+                let pipelines = pipelines.to_vec();
+                let client_dir = client_dir.to_path_buf();
+                handles.push(std::thread::spawn(move || -> (usize, Result<String, String>) {
+                    let r = apply_pipelines(&frame.to_string_lossy(), &pipelines, &frame_out.to_string_lossy(), "png", &client_dir);
+                    (idx, r)
+                }));
+            }
+            for h in handles {
+                let (idx, r) = h.join().map_err(|_| "Frame thread panicked".to_string())?;
+                processed[idx] = r?;
+            }
+            i = end;
         }
 
         let mut combine: Vec<String> = vec!["-loop".into(), "0".into()];
@@ -586,7 +639,10 @@ pub fn run() {
             read_pipeline,
             upload_image,
             process_images,
-            generate_script
+            generate_script,
+            set_thread_limit,
+            get_thread_limit,
+            get_max_threads
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

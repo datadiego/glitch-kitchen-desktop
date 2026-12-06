@@ -1004,3 +1004,35 @@ document.getElementById('download-script-btn').addEventListener('click', async (
     alert('Failed to generate script');
   }
 });
+
+async function initThreadLimit() {
+  const input = document.getElementById('thread-limit');
+  const valueEl = document.getElementById('thread-limit-value');
+  const maxEl = document.getElementById('thread-limit-max');
+  if (!input) return;
+
+  let maxThreads = 8;
+  try { maxThreads = await invoke('get_max_threads'); } catch (_) {}
+  input.max = String(maxThreads);
+  if (maxEl) maxEl.textContent = String(maxThreads);
+
+  const saved = localStorage.getItem('gk_thread_limit');
+  let val = saved !== null ? (parseInt(saved, 10) || 0) : 0;
+  if (val > maxThreads) val = maxThreads;
+  input.value = String(val);
+
+  const render = (v) => {
+    if (valueEl) valueEl.textContent = v === 0 ? `auto (${maxThreads})` : String(v);
+  };
+  render(val);
+
+  try { await invoke('set_thread_limit', { threads: val }); } catch (_) {}
+
+  input.addEventListener('input', async () => {
+    const v = Math.max(0, Math.min(maxThreads, parseInt(input.value, 10) || 0));
+    render(v);
+    localStorage.setItem('gk_thread_limit', String(v));
+    try { await invoke('set_thread_limit', { threads: v }); } catch (e) { console.error(e); }
+  });
+}
+initThreadLimit();
