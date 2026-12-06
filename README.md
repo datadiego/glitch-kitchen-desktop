@@ -66,3 +66,31 @@ Puedes añadir multiples operadores al pipeline y se ejecutarán en ese orden. R
 Puedes añadir más pipelines, renombrarlos y reordenarlos. Cada pipeline tiene un modificador de **repeat** que repetirá *n* veces todo el pipeline antes de pasar al siguiente, esto es perfecto para efectos de feedback agresivos.
 
 Exporta todos los pipelines como un json para poder tenerlo disponible en otra ocasión o compartirlo con otros usuarios, o genera un script `bash` para poderlo ejecutar sin necesidad de **glitch-kitchen**.
+
+## Desinstalación
+
+### Fedora (AppImage)
+
+```bash
+rm -f ./Glitch.Kitchen.AppImage
+```
+
+### Debian / Ubuntu (.deb)
+
+```bash
+sudo apt remove -y glitch-kitchen-desktop
+```
+
+### Arch Linux (AppImage)
+
+```bash
+rm -f ./Glitch.Kitchen.AppImage
+```
+
+### Windows
+
+```powershell
+winget uninstall Glitch.Kitchen
+```
+
+> Si lo instalaste manualmente, elimina también el acceso directo que hayas creado. El nombre del paquete en Windows puede variar; también puedes desinstalarlo desde "Agregar o quitar programas".
