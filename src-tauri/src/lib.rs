@@ -72,12 +72,17 @@ fn resolve_random_value(v: &Value) -> Value {
         if s.contains(':') {
             let parts: Vec<&str> = s.split(':').collect();
             if parts.len() == 2 {
-                if let (Ok(min), Ok(max)) = (parts[0].parse::<f64>(), parts[1].parse::<f64>()) {
-                    // simple deterministic-ish random using time+counter
-                    let seed = now_ms().wrapping_add(COUNTER.fetch_add(1, Ordering::Relaxed));
-                    let r = (seed % 100000) as f64 / 100000.0;
-                    let val = (min + (max - min + 1.0).floor().max(1.0) * r).floor();
-                    let val = val.min(max).max(min);
+                if let (Ok(a), Ok(b)) = (parts[0].trim().parse::<f64>(), parts[1].trim().parse::<f64>()) {
+                    let (min, max) = if a <= b { (a, b) } else { (b, a) };
+                    // simple pseudo-random using time+counter
+                    let seed = now_ms()
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(1442695040888963407));
+                    let r = ((seed >> 11) as f64) / ((1u64 << 53) as f64); // 0..1
+                    let span = (max - min + 1.0).max(1.0);
+                    let mut val = (min + (r * span).floor()).floor();
+                    if val < min { val = min; }
+                    if val > max { val = max; }
                     // return int if both ints
                     if min.fract() == 0.0 && max.fract() == 0.0 {
                         return Value::Number(serde_json::Number::from(val as i64));
