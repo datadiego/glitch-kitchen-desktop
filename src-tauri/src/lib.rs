@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -417,76 +418,97 @@ fn upload_image(name: String, bytes: Vec<u8>) -> Result<UploadResult, String> {
     Ok(UploadResult { id, filename, path: path.to_string_lossy().to_string() })
 }
 
+fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &str) {
+    let percent = if total == 0 { 100 } else { ((done as f64 / total as f64) * 100.0).round() as i32 };
+    let _ = app.emit("process-progress", json!({
+        "done": done,
+        "total": total,
+        "percent": percent,
+        "message": message
+    }));
+}
+
 #[tauri::command]
-fn process_images(input_paths: Vec<String>, pipelines: Vec<Pipeline>) -> ProcessResult {
-    let dir = work_dir();
-    if let Err(e) = fs::create_dir_all(&dir) { return err(e.to_string()); }
+async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelines: Vec<Pipeline>) -> ProcessResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = work_dir();
+        if let Err(e) = fs::create_dir_all(&dir) { return err(e.to_string()); }
 
-    let missing: Vec<String> = input_paths.iter().filter(|p| !Path::new(p).exists()).cloned().collect();
-    if !missing.is_empty() { return err(format!("File not found: {}", missing.join(", "))); }
+        let missing: Vec<String> = input_paths.iter().filter(|p| !Path::new(p).exists()).cloned().collect();
+        if !missing.is_empty() { return err(format!("File not found: {}", missing.join(", "))); }
 
-    let has_animate = pipelines.iter().any(|p| p.recipe.iter().any(|op| op.id == "animate"));
-    if has_animate && input_paths.len() > 1 {
-        let animate_pipeline = pipelines.iter().find(|p| p.recipe.iter().any(|op| op.id == "animate"));
-        let animate_op = animate_pipeline.and_then(|p| p.recipe.iter().find(|op| op.id == "animate"));
-        let delay = animate_op.and_then(|op| op.args.get("delay")).and_then(|v| v.as_i64()).unwrap_or(10);
-        let infinite = animate_op.and_then(|op| op.args.get("infinite")).and_then(|v| v.as_str()).unwrap_or("true") == "true";
-        let loop_arg = if infinite { "0" } else { "1" };
+        let total = input_paths.len().max(1);
+        emit_progress(&app, 0, total, "Starting...");
 
-        let output_path = dir.join(format!("output-{}.gif", uid()));
-        let mut args: Vec<String> = vec!["-delay".into(), delay.to_string(), "-loop".into(), loop_arg.into()];
-        for p in &input_paths { args.push(p.clone()); }
-        args.push(output_path.to_string_lossy().to_string());
-        if let Err(e) = run_magick(&args) { return err(e); }
+        let has_animate = pipelines.iter().any(|p| p.recipe.iter().any(|op| op.id == "animate"));
+        if has_animate && input_paths.len() > 1 {
+            let animate_pipeline = pipelines.iter().find(|p| p.recipe.iter().any(|op| op.id == "animate"));
+            let animate_op = animate_pipeline.and_then(|p| p.recipe.iter().find(|op| op.id == "animate"));
+            let delay = animate_op.and_then(|op| op.args.get("delay")).and_then(|v| v.as_i64()).unwrap_or(10);
+            let infinite = animate_op.and_then(|op| op.args.get("infinite")).and_then(|v| v.as_str()).unwrap_or("true") == "true";
+            let loop_arg = if infinite { "0" } else { "1" };
 
-        let final_pipelines: Vec<Pipeline> = pipelines.into_iter().filter(|p| !p.recipe.iter().any(|op| op.id == "animate")).collect();
-        if !final_pipelines.is_empty() {
-            if let Err(e) = process_gif_animated(&output_path.to_string_lossy(), &final_pipelines, &output_path.to_string_lossy(), &dir) {
-                return err(e);
+            emit_progress(&app, 0, 2, "Creating animation...");
+            let output_path = dir.join(format!("output-{}.gif", uid()));
+            let mut args: Vec<String> = vec!["-delay".into(), delay.to_string(), "-loop".into(), loop_arg.into()];
+            for p in &input_paths { args.push(p.clone()); }
+            args.push(output_path.to_string_lossy().to_string());
+            if let Err(e) = run_magick(&args) { return err(e); }
+
+            let final_pipelines: Vec<Pipeline> = pipelines.into_iter().filter(|p| !p.recipe.iter().any(|op| op.id == "animate")).collect();
+            if !final_pipelines.is_empty() {
+                emit_progress(&app, 1, 2, "Processing animation frames...");
+                if let Err(e) = process_gif_animated(&output_path.to_string_lossy(), &final_pipelines, &output_path.to_string_lossy(), &dir) {
+                    return err(e);
+                }
             }
+            emit_progress(&app, 2, 2, "Done");
+            return ProcessResult { success: true, output: Some(output_path.to_string_lossy().to_string()), outputs: None, error: None };
         }
-        return ProcessResult { success: true, output: Some(output_path.to_string_lossy().to_string()), outputs: None, error: None };
-    }
 
-    let mut outputs: Vec<String> = Vec::new();
-    let mut errors: Vec<String> = Vec::new();
-    for (index, path) in input_paths.iter().enumerate() {
-        let is_gif_input = is_gif(path);
-        let last_recipe = pipelines.last().map(|p| p.recipe.as_slice()).unwrap_or(&[]);
-        let last_has_quality = has_quality(last_recipe);
-        let explicit_format = format_arg(last_recipe);
-        let final_ext = if is_gif_input && explicit_format.is_none() {
-            "gif".to_string()
-        } else {
-            explicit_format.clone().unwrap_or_else(|| if last_has_quality { "jpg".into() } else if is_gif_input { "gif".into() } else { "png".into() })
-        };
-        let output_path = dir.join(format!("output-{}-{}.{}", uid(), index, final_ext));
-        let output_str = output_path.to_string_lossy().to_string();
-
-        let result = if is_gif_input {
-            if final_ext == "gif" {
-                process_gif_animated(path, &pipelines, &output_str, &dir)
+        let mut outputs: Vec<String> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+        for (index, path) in input_paths.iter().enumerate() {
+            emit_progress(&app, index, total, &format!("Processing image {}/{}...", index + 1, total));
+            let is_gif_input = is_gif(path);
+            let last_recipe = pipelines.last().map(|p| p.recipe.as_slice()).unwrap_or(&[]);
+            let last_has_quality = has_quality(last_recipe);
+            let explicit_format = format_arg(last_recipe);
+            let final_ext = if is_gif_input && explicit_format.is_none() {
+                "gif".to_string()
             } else {
-                let first_frame = format!("{}[0]", path);
-                apply_pipelines(&first_frame, &pipelines, &output_str, &final_ext, &dir)
+                explicit_format.clone().unwrap_or_else(|| if last_has_quality { "jpg".into() } else if is_gif_input { "gif".into() } else { "png".into() })
+            };
+            let output_path = dir.join(format!("output-{}-{}.{}", uid(), index, final_ext));
+            let output_str = output_path.to_string_lossy().to_string();
+
+            let result = if is_gif_input {
+                if final_ext == "gif" {
+                    process_gif_animated(path, &pipelines, &output_str, &dir)
+                } else {
+                    let first_frame = format!("{}[0]", path);
+                    apply_pipelines(&first_frame, &pipelines, &output_str, &final_ext, &dir)
+                }
+            } else {
+                apply_pipelines(path, &pipelines, &output_str, &final_ext, &dir)
+            };
+
+            match result {
+                Ok(out) => outputs.push(out),
+                Err(e) => errors.push(e),
             }
-        } else {
-            apply_pipelines(path, &pipelines, &output_str, &final_ext, &dir)
-        };
-
-        match result {
-            Ok(out) => outputs.push(out),
-            Err(e) => errors.push(e),
+            emit_progress(&app, index + 1, total, &format!("Processed {}/{}", index + 1, total));
         }
-    }
 
-    if !errors.is_empty() {
-        return ProcessResult { success: false, output: None, outputs: Some(outputs), error: Some(errors.join(", ")) };
-    }
-    if input_paths.len() == 1 {
-        return ProcessResult { success: true, output: outputs.into_iter().next(), outputs: None, error: None };
-    }
-    ProcessResult { success: true, output: None, outputs: Some(outputs), error: None }
+        if !errors.is_empty() {
+            return ProcessResult { success: false, output: None, outputs: Some(outputs), error: Some(errors.join(", ")) };
+        }
+        emit_progress(&app, total, total, "Done");
+        if input_paths.len() == 1 {
+            return ProcessResult { success: true, output: outputs.into_iter().next(), outputs: None, error: None };
+        }
+        ProcessResult { success: true, output: None, outputs: Some(outputs), error: None }
+    }).await.unwrap_or_else(|e| err(format!("Task failed: {}", e)))
 }
 
 fn shell_escape(arg: &str) -> String {

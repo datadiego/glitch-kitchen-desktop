@@ -706,18 +706,35 @@ async function bake() {
   useOutputBtn.disabled = true;
   
   let randomStr = Math.random().toString(36).slice(2, 10);
+  let progressMsg = 'Baking...';
   btn.textContent = randomStr;
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*▓▒░⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬╱╲╳';
   const interval = setInterval(() => {
-    const idx = Math.floor(Math.random() * 8);
-    const newChar = chars[Math.floor(Math.random() * chars.length)];
-    randomStr = randomStr.slice(0, idx) + newChar + randomStr.slice(idx + 1);
+    let next = randomStr.split('');
+    const changes = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < changes; i++) {
+      const idx = Math.floor(Math.random() * next.length);
+      next[idx] = chars[Math.floor(Math.random() * chars.length)];
+    }
+    randomStr = next.join('');
     btn.textContent = randomStr;
-  }, 10);
-  
+  }, 16);
+
+  let unlistenProgress = null;
+  try {
+    if (window.__TAURI__?.event?.listen) {
+      unlistenProgress = await window.__TAURI__.event.listen('process-progress', (event) => {
+        const p = event.payload || {};
+        progressMsg = p.message || progressMsg;
+        const statusEl = document.getElementById('bake-status');
+        if (statusEl) statusEl.textContent = progressMsg;
+      });
+    }
+  } catch (_) { /* progress listener optional */ }
+
   const outputEl = document.getElementById('output-preview');
-  outputEl.innerHTML = '';
-  
+  outputEl.innerHTML = '<span class="bake-status" id="bake-status">Baking...</span>';
+
   try {
     const data = await invoke('process_images', {
       inputPaths: inputPaths,
@@ -749,6 +766,9 @@ async function bake() {
     updateOutputButtons();
   } finally {
     clearInterval(interval);
+    if (typeof unlistenProgress === 'function') { try { unlistenProgress(); } catch (_) {} }
+    const statusEl = document.getElementById('bake-status');
+    if (statusEl) statusEl.remove();
     btn.classList.remove('loading');
     btn.textContent = 'Bake!';
     btn.disabled = false;
