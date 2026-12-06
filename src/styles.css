@@ -19,6 +19,7 @@
   --text-dim: #666;
   --accent: #aaa;
   --accent-dim: #555;
+  color-scheme: dark;
 }
 
 body {
@@ -1014,3 +1015,9 @@ header p {
 
 .output-image-clickable { cursor: zoom-in; }
 .output-image-clickable:hover { opacity: 0.92; }
+
+
+select option {
+  background: #1a1a1a;
+  color: #ccc;
+}
