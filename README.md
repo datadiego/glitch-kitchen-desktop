@@ -1,44 +1,68 @@
-# Glitch Kitchen (Desktop)
+# Glitch Kitchen
 
-Aplicación de escritorio nativa (Tauri + Rust) para encadenar efectos de imagen con ImageMagick, sin servidor backend.
+![](./example.png)
 
-Mantiene todas las funciones del proyecto original:
-- Pipelines con drag & drop, reordenado, repetición y renombrado
-- Todas las operaciones (resize, scale, rotate, sampling, quality, format, saturate, modulate, contrast, dither, posterize, threshold, normalize, gamma, level, quantize, grayscale, blur, sharpen, spread, noise, shade, swirl, wave, solarize, monochrome, negate, flip/flop, shift RGB/CMYK/YCbCr, implode, roll, attenuate, shear, tint, remap, animate GIF)
-- Valores aleatorios `min:max`
-- Procesado de múltiples imágenes y GIFs animados
-- Carga de presets, exportar/importar pipelines JSON
-- Exportar script bash (`glitch-kitchen.sh`)
-- Usar salida como entrada, descarga de resultados
+Suite de procesado de imágenes inspirado en [Cyberchef](https://github.com/gchq/cyberchef) para encadenar efectos de imágenes y modificaciones.
 
-## Requisitos
+## Stack
 
-- [Rust](https://rustup.rs/)
-- [ImageMagick](https://imagemagick.org/) (`magick` en PATH)
-- Dependencias de sistema de Tauri v2 (Linux): webkit2gtk, gtk3, libsoup, etc.
-  - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`
+- Tauri + Rust
+- Imagemagick CLI
+- HTML+CSS+Dragula
 
-## Desarrollo
+## Instalación
+
+> Requisito: instala [ImageMagick](https://imagemagick.org/) (la app lo usa para procesar imágenes).
+
+### Fedora (AppImage)
 
 ```bash
-npm install
-npm run dev
+sudo dnf install -y ImageMagick curl
+URL=$(curl -s "https://api.github.com/repos/datadiego/glitch-kitchen-desktop/releases/latest" | grep browser_download_url | grep -i appimage | head -n 1 | cut -d '"' -f 4)
+curl -L -o Glitch.Kitchen.AppImage "$URL"
+chmod +x Glitch.Kitchen.AppImage
+./Glitch.Kitchen.AppImage
 ```
 
-## Build
+### Debian / Ubuntu (.deb)
 
 ```bash
-npm run build
+sudo apt install -y imagemagick curl
+URL=$(curl -s "https://api.github.com/repos/datadiego/glitch-kitchen-desktop/releases/latest" | grep browser_download_url | grep '.deb' | head -n 1 | cut -d '"' -f 4)
+curl -L -o glitch-kitchen.deb "$URL"
+sudo apt install -y ./glitch-kitchen.deb
 ```
 
-## Estructura
+### Arch Linux (AppImage)
 
-- `src/` UI estática (HTML/CSS/JS) adaptada para llamar a comandos Tauri
-- `src-tauri/src/lib.rs` lógica en Rust (operaciones, construcción de comandos ImageMagick, procesado de imágenes/GIFs, presets, generación de script)
-- `src-tauri/pipelines/` presets incluidos
+```bash
+sudo pacman -S --needed imagemagick curl
+URL=$(curl -s "https://api.github.com/repos/datadiego/glitch-kitchen-desktop/releases/latest" | grep browser_download_url | grep -i appimage | head -n 1 | cut -d '"' -f 4)
+curl -L -o Glitch.Kitchen.AppImage "$URL"
+chmod +x Glitch.Kitchen.AppImage
+./Glitch.Kitchen.AppImage
+```
 
-## Notas
+### Windows (PowerShell)
 
-- No hay backend HTTP: la UI invoca comandos Rust vía Tauri (`invoke`).
-- El procesado se ejecuta localmente con `magick`.
-- Los archivos temporales se guardan en el directorio temporal del sistema (`glitch-kitchen/`).
+```powershell
+winget install ImageMagick.ImageMagick
+$release = Invoke-RestMethod "https://api.github.com/repos/datadiego/glitch-kitchen-desktop/releases/latest"
+$asset = $release.assets | Where-Object { $_.name -match '\.msi$|\.exe$' } | Select-Object -First 1
+Invoke-WebRequest $asset.browser_download_url -OutFile $asset.name
+Start-Process .\$($asset.name)
+```
+
+> También puedes descargar manualmente desde [Releases](../../releases/latest).
+
+## Uso
+
+En el panel de la izquierda tienes diferentes **operaciones**, son los efectos y modificaciones que puedes realizar a tu imagen.
+
+Arrastra tu operacion al **pipeline**, haz click en **Bake!** y obtendrás tu imagen procesada.
+
+Puedes añadir multiples operadores al pipeline y se ejecutarán en ese orden. Reordenalos arrastrandolos dentro del pipeline.
+
+Puedes añadir más pipelines, renombrarlos y reordenarlos. Cada pipeline tiene un modificador de **repeat** que repetirá *n* veces todo el pipeline antes de pasar al siguiente, esto es perfecto para efectos de feedback agresivos.
+
+Exporta todos los pipelines como un json para poder tenerlo disponible en otra ocasión o compartirlo con otros usuarios, o genera un script `bash` para poderlo ejecutar sin necesidad de **glitch-kitchen**.
