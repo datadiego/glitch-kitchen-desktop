@@ -343,6 +343,39 @@ fn read_image_bytes(path: String) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
+fn send_notification(title: String, body: String) {
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = Command::new("notify-send")
+                .args(["--app-name=Glitch Kitchen", &title, &body])
+                .status();
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            // Native toast via PowerShell/.NET (no extra app deps)
+            let ps = format!(
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;                  $t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);                  $txt = $t.GetElementsByTagName('text');                  $txt.Item(0).AppendChild($t.CreateTextNode('{}')) > $null;                  $txt.Item(1).AppendChild($t.CreateTextNode('{}')) > $null;                  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Glitch Kitchen').Show([Windows.UI.Notifications.ToastNotification]::new($t));",
+                title.replace("'", "''"),
+                body.replace("'", "''")
+            );
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-Command", &ps])
+                .status();
+        }
+
+                        #[cfg(target_os = "macos")]
+        {
+            let body = body.replace('"', "'");
+            let title = title.replace('"', "'");
+            let script = format!("display notification \"{}\" with title \"{}\"", body, title);
+            let _ = Command::new("osascript").args(["-e", &script]).status();
+        }
+    });
+}
+
+#[tauri::command]
 fn play_beep(volume: Option<f32>) {
     // Try common system players; no extra app deps.
     let vol = volume.unwrap_or(0.8).clamp(0.0, 1.0);
@@ -807,7 +840,8 @@ pub fn run() {
             open_file,
             save_output_as,
             read_image_bytes,
-            play_beep
+            play_beep,
+            send_notification
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

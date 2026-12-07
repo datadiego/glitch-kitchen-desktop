@@ -629,6 +629,18 @@ async function playNotificationSound() {
   }
 }
 
+async function notifyBakeComplete(success, message) {
+  if (!document.getElementById('notify-enabled')?.checked) return;
+  try {
+    await invoke('send_notification', {
+      title: success ? 'Glitch Kitchen' : 'Glitch Kitchen - Error',
+      body: message
+    });
+  } catch (err) {
+    console.log('Notification unavailable:', err);
+  }
+}
+
 let currentInput = null;
 
 async function handleImageUpload(e) {
@@ -788,17 +800,20 @@ async function bake() {
       outputEl.classList.remove('error');
       updateOutputButtons();
       playNotificationSound();
+      void notifyBakeComplete(true, 'Bake complete');
     } else {
       outputEl.innerHTML = `<span class="error-msg">Error: ${data.error}</span>`;
       outputEl.classList.add('error');
       outputPaths = [];
       updateOutputButtons();
+      void notifyBakeComplete(false, `Bake failed: ${data.error || 'unknown error'}`);
     }
   } catch (err) {
     outputEl.innerHTML = `<span class="error-msg">Error: ${err.message}</span>`;
     outputEl.classList.add('error');
     outputPaths = [];
     updateOutputButtons();
+    void notifyBakeComplete(false, `Bake failed: ${err.message || err}`);
   } finally {
     clearInterval(interval);
     if (typeof unlistenProgress === 'function') { try { unlistenProgress(); } catch (_) {} }
@@ -1041,6 +1056,22 @@ document.getElementById('download-script-btn').addEventListener('click', async (
     alert('Failed to generate script');
   }
 });
+
+function initSettingsToggles() {
+  const pairs = [
+    ['notify-enabled', 'gk_notify_enabled', false],
+    ['sound-enabled', 'gk_sound_enabled', true],
+    ['auto-bake', 'gk_auto_bake', false],
+  ];
+  for (const [id, key, def] of pairs) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const saved = localStorage.getItem(key);
+    if (saved !== null) el.checked = saved === '1';
+    el.addEventListener('change', () => localStorage.setItem(key, el.checked ? '1' : '0'));
+  }
+}
+initSettingsToggles();
 
 function initBeepVolume() {
   const input = document.getElementById('beep-volume');
