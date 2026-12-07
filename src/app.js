@@ -189,9 +189,11 @@ function renderRecipeStep(item, index, pipelineId) {
       <span class="recipe-step-num">${index + 1}</span>
       <span class="recipe-step-name">${op.name}</span>
       <div class="recipe-step-args">
-        ${otherArgs.map(arg => `
+        ${otherArgs.map(arg => {
+          const hideLabel = otherArgs.length === 1 && arg.label.trim().toLowerCase() === op.name.trim().toLowerCase();
+          return `
           <div class="arg-inline">
-            <label>${arg.label}:</label>
+            ${hideLabel ? '' : `<label>${arg.label}:</label>`}
             ${arg.type === 'select' 
               ? `<select name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}">
                   ${arg.options.map(opt => `<option value="${opt}" ${item.args[arg.name] === opt ? 'selected' : ''}>${opt}</option>`).join('')}
@@ -206,7 +208,8 @@ function renderRecipeStep(item, index, pipelineId) {
                     autocomplete="off" />`
             }
           </div>
-        `).join('')}
+        `;
+        }).join('')}
         ${colorsArg ? (() => {
           const colors = Array.isArray(item.args[colorsArg.name]) ? item.args[colorsArg.name] : [item.args[colorsArg.name] || '#FFFFFF'];
           const maxColors = colorsArg.maxColors || 16;
