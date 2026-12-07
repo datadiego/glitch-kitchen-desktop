@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -645,30 +645,58 @@ fn get_operations() -> Value {
     serde_json::from_str(include_str!("../operations.json")).unwrap_or(json!([]))
 }
 
+fn pipelines_dir_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        out.push(cwd.join("src-tauri").join("pipelines"));
+        out.push(cwd.join("pipelines"));
+    }
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        out.push(resource_dir.join("pipelines"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join("pipelines"));
+        }
+    }
+    out
+}
+
 #[tauri::command]
-fn list_pipelines() -> Vec<String> {
-    let mut files = vec![
-        "fx-blur-sharpen.json".to_string(),
-        "fx-compression-artifacts.json".to_string(),
-        "fx-gameboy.json".to_string(),
-        "fx-remap-colors.json".to_string(),
-        "how-to-random-values.json".to_string(),
-    ];
+fn list_pipelines(app: tauri::AppHandle) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    for dir in pipelines_dir_candidates(&app) {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if !files.iter().any(|f| f == name) {
+                            files.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
     files.sort();
     files
 }
 
 #[tauri::command]
-fn read_pipeline(name: String) -> Result<Value, String> {
-    let content = match name.as_str() {
-        "fx-blur-sharpen.json" => include_str!("../pipelines/fx-blur-sharpen.json"),
-        "fx-compression-artifacts.json" => include_str!("../pipelines/fx-compression-artifacts.json"),
-        "fx-gameboy.json" => include_str!("../pipelines/fx-gameboy.json"),
-        "fx-remap-colors.json" => include_str!("../pipelines/fx-remap-colors.json"),
-        "how-to-random-values.json" => include_str!("../pipelines/how-to-random-values.json"),
-        _ => return Err("Unknown pipeline".into()),
-    };
-    serde_json::from_str(content).map_err(|e| e.to_string())
+fn read_pipeline(name: String, app: tauri::AppHandle) -> Result<Value, String> {
+    // prevent path traversal
+    if name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err("Invalid pipeline name".into());
+    }
+    for dir in pipelines_dir_candidates(&app) {
+        let path = dir.join(&name);
+        if path.is_file() {
+            let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            return serde_json::from_str(&content).map_err(|e| e.to_string());
+        }
+    }
+    Err("Unknown pipeline".into())
 }
 
 #[tauri::command]
