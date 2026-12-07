@@ -899,42 +899,45 @@ document.getElementById('input-preview').addEventListener('click', (e) => {
   }
 });
 
-document.getElementById('save-btn').addEventListener('click', () => {
-  const state = { pipelines: pipelines };
-  const json = JSON.stringify(state, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'glitch-kitchen.json';
-  a.click();
-  URL.revokeObjectURL(url);
+document.getElementById('save-btn').addEventListener('click', async () => {
+  try {
+    const state = { version: 1, pipelines };
+    const saved = await invoke('save_pipelines_file', { state });
+    if (!saved) return;
+  } catch (err) {
+    console.error('Save failed:', err);
+    alert('Failed to save pipelines');
+  }
 });
 
-document.getElementById('load-btn').addEventListener('click', () => {
-  document.getElementById('load-input').click();
-});
-
-document.getElementById('load-input').addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  
-  const reader = new FileReader();
-  reader.onload = (event) => {
-    try {
-      const state = JSON.parse(event.target.result);
-      if (state.pipelines) {
-        pipelines = state.pipelines;
-        renderPipelines();
-        updateBakeButton();
-        triggerAutoBake();
-      }
-    } catch (err) {
-      console.error('Failed to load state:', err);
+document.getElementById('load-btn').addEventListener('click', async () => {
+  try {
+    const state = await invoke('load_pipelines_file');
+    if (!state) return;
+    const loaded = Array.isArray(state?.pipelines) ? state.pipelines : (Array.isArray(state) ? state : null);
+    if (!loaded) {
+      alert('Invalid pipelines file');
+      return;
     }
-  };
-  reader.readAsText(file);
-  e.target.value = '';
+    pipelines = loaded.map((p, i) => ({
+      id: typeof p.id === 'number' ? p.id : Date.now() + i,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name : `Pipeline ${i + 1}`,
+      repeat: Math.max(1, parseInt(p.repeat, 10) || 1),
+      recipe: Array.isArray(p.recipe) ? p.recipe.filter(s => s && typeof s.id === 'string').map(s => ({
+        id: s.id,
+        args: (s.args && typeof s.args === 'object') ? s.args : {}
+      })) : []
+    }));
+    if (pipelines.length === 0) {
+      pipelines = [{ id: Date.now(), name: 'Pipeline 1', repeat: 1, recipe: [] }];
+    }
+    renderPipelines();
+    updateBakeButton();
+    triggerAutoBake();
+  } catch (err) {
+    console.error('Failed to load state:', err);
+    alert('Failed to load pipelines');
+  }
 });
 
 document.addEventListener('visibilitychange', () => {

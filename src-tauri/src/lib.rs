@@ -343,6 +343,33 @@ fn read_image_bytes(path: String) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
+async fn save_pipelines_file(state: Value, app: tauri::AppHandle) -> Result<bool, String> {
+    let file_path = app.dialog()
+        .file()
+        .set_file_name("glitch-kitchen.json")
+        .add_filter("JSON", &["json"])
+        .blocking_save_file();
+    let Some(dest) = file_path else { return Ok(false); };
+    let dest_path = dest.into_path().map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
+    fs::write(dest_path, json).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn load_pipelines_file(app: tauri::AppHandle) -> Result<Option<Value>, String> {
+    let file_path = app.dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .blocking_pick_file();
+    let Some(src) = file_path else { return Ok(None); };
+    let src_path = src.into_path().map_err(|e| e.to_string())?;
+    let content = fs::read_to_string(src_path).map_err(|e| e.to_string())?;
+    let value: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+    Ok(Some(value))
+}
+
+#[tauri::command]
 fn send_notification(title: String, body: String) {
     std::thread::spawn(move || {
         #[cfg(target_os = "linux")]
@@ -774,6 +801,8 @@ pub fn run() {
             get_max_threads,
             open_file,
             save_output_as,
+            save_pipelines_file,
+            load_pipelines_file,
             read_image_bytes,
             play_beep,
             send_notification
