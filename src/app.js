@@ -614,10 +614,12 @@ function triggerAutoBake() {
   }
 }
 
-function playNotificationSound() {
-  if (document.getElementById('sound-enabled')?.checked) {
-    const audio = new Audio('/notification.mp3');
-    audio.play().catch(err => console.log('Audio play failed:', err));
+async function playNotificationSound() {
+  if (!document.getElementById('sound-enabled')?.checked) return;
+  try {
+    await invoke('play_beep');
+  } catch (err) {
+    console.log('Audio unavailable:', err);
   }
 }
 

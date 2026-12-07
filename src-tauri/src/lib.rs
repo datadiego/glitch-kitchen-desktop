@@ -342,6 +342,72 @@ fn read_image_bytes(path: String) -> Result<Vec<u8>, String> {
     fs::read(&path).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn play_beep() {
+    // Try common system players; no extra app deps.
+    std::thread::spawn(|| {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-Command", "[console]::beep(880,180)"])
+                .status();
+            return;
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let path = std::env::temp_dir().join("glitch-kitchen-beep.wav");
+            let wav = make_beep_wav(880.0, 180); // 180ms
+            if fs::write(&path, wav).is_err() { return; }
+            let p = path.to_string_lossy().to_string();
+            let candidates: &[(&str, &[&str])] = &[
+                ("pw-play", &[&p]),
+                ("paplay", &[&p]),
+                ("aplay", &["-q", &p]),
+                ("canberra-gtk-play", &["-f", &p]),
+            ];
+            for (cmd, args) in candidates {
+                if let Ok(status) = Command::new(cmd).args(*args).status() {
+                    if status.success() {
+                        let _ = fs::remove_file(&path);
+                        return;
+                    }
+                }
+            }
+            let _ = fs::remove_file(&path);
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn make_beep_wav(freq_hz: f32, duration_ms: u32) -> Vec<u8> {
+    let sample_rate: u32 = 22050;
+    let samples = (sample_rate as usize * duration_ms as usize) / 1000;
+    let mut data = Vec::with_capacity(44 + samples * 2);
+    let data_len = (samples * 2) as u32;
+    let file_len = 36 + data_len;
+    data.extend_from_slice(b"RIFF");
+    data.extend_from_slice(&file_len.to_le_bytes());
+    data.extend_from_slice(b"WAVEfmt ");
+    data.extend_from_slice(&16u32.to_le_bytes()); // pcm chunk size
+    data.extend_from_slice(&1u16.to_le_bytes());  // pcm
+    data.extend_from_slice(&1u16.to_le_bytes());  // mono
+    data.extend_from_slice(&sample_rate.to_le_bytes());
+    data.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+    data.extend_from_slice(&2u16.to_le_bytes());  // block align
+    data.extend_from_slice(&16u16.to_le_bytes()); // bits
+    data.extend_from_slice(b"data");
+    data.extend_from_slice(&data_len.to_le_bytes());
+    for i in 0..samples {
+        let t = i as f32 / sample_rate as f32;
+        let env = (1.0 - (i as f32 / samples as f32)).max(0.0);
+        let s = (2.0 * std::f32::consts::PI * freq_hz * t).sin();
+        let amp = (s * env * 0.35 * i16::MAX as f32) as i16;
+        data.extend_from_slice(&amp.to_le_bytes());
+    }
+    data
+}
+
 fn run_magick(args: &[String]) -> Result<(), String> {
     let threads = magick_threads();
     let out = Command::new("magick")
@@ -737,7 +803,8 @@ pub fn run() {
             get_max_threads,
             open_file,
             save_output_as,
-            read_image_bytes
+            read_image_bytes,
+            play_beep
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
