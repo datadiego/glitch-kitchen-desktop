@@ -614,10 +614,16 @@ function triggerAutoBake() {
   }
 }
 
+function getBeepVolume() {
+  const el = document.getElementById('beep-volume');
+  const v = el ? parseInt(el.value, 10) : 80;
+  return Math.max(0, Math.min(100, Number.isFinite(v) ? v : 80)) / 100;
+}
+
 async function playNotificationSound() {
   if (!document.getElementById('sound-enabled')?.checked) return;
   try {
-    await invoke('play_beep');
+    await invoke('play_beep', { volume: getBeepVolume() });
   } catch (err) {
     console.log('Audio unavailable:', err);
   }
@@ -1035,6 +1041,25 @@ document.getElementById('download-script-btn').addEventListener('click', async (
     alert('Failed to generate script');
   }
 });
+
+function initBeepVolume() {
+  const input = document.getElementById('beep-volume');
+  const valueEl = document.getElementById('beep-volume-value');
+  if (!input) return;
+  const saved = localStorage.getItem('gk_beep_volume');
+  let val = saved !== null ? parseInt(saved, 10) : 80;
+  if (!Number.isFinite(val)) val = 80;
+  val = Math.max(0, Math.min(100, val));
+  input.value = String(val);
+  const render = (v) => { if (valueEl) valueEl.textContent = `${v}%`; };
+  render(val);
+  input.addEventListener('input', () => {
+    const v = Math.max(0, Math.min(100, parseInt(input.value, 10) || 0));
+    render(v);
+    localStorage.setItem('gk_beep_volume', String(v));
+  });
+}
+initBeepVolume();
 
 async function initThreadLimit() {
   const input = document.getElementById('thread-limit');

@@ -343,11 +343,14 @@ fn read_image_bytes(path: String) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-fn play_beep() {
+fn play_beep(volume: Option<f32>) {
     // Try common system players; no extra app deps.
-    std::thread::spawn(|| {
+    let vol = volume.unwrap_or(0.8).clamp(0.0, 1.0);
+    if vol <= 0.0 { return; }
+    std::thread::spawn(move || {
         #[cfg(target_os = "windows")]
         {
+            let _ = vol; // Windows console beep has no volume control
             let _ = Command::new("powershell")
                 .args(["-NoProfile", "-Command", "[console]::beep(880,180)"])
                 .status();
@@ -357,7 +360,7 @@ fn play_beep() {
         #[cfg(not(target_os = "windows"))]
         {
             let path = std::env::temp_dir().join("glitch-kitchen-beep.wav");
-            let wav = make_beep_wav(880.0, 180); // 180ms
+            let wav = make_beep_wav(880.0, 180, vol); // 180ms
             if fs::write(&path, wav).is_err() { return; }
             let p = path.to_string_lossy().to_string();
             let candidates: &[(&str, &[&str])] = &[
@@ -380,7 +383,7 @@ fn play_beep() {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn make_beep_wav(freq_hz: f32, duration_ms: u32) -> Vec<u8> {
+fn make_beep_wav(freq_hz: f32, duration_ms: u32, volume: f32) -> Vec<u8> {
     let sample_rate: u32 = 22050;
     let samples = (sample_rate as usize * duration_ms as usize) / 1000;
     let mut data = Vec::with_capacity(44 + samples * 2);
@@ -402,7 +405,7 @@ fn make_beep_wav(freq_hz: f32, duration_ms: u32) -> Vec<u8> {
         let t = i as f32 / sample_rate as f32;
         let env = (1.0 - (i as f32 / samples as f32)).max(0.0);
         let s = (2.0 * std::f32::consts::PI * freq_hz * t).sin();
-        let amp = (s * env * 0.35 * i16::MAX as f32) as i16;
+        let amp = (s * env * volume.clamp(0.0, 1.0) * i16::MAX as f32) as i16;
         data.extend_from_slice(&amp.to_le_bytes());
     }
     data
