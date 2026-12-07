@@ -337,6 +337,11 @@ async fn save_output_as(source_path: String, app: tauri::AppHandle) -> Result<Op
     Ok(Some(dest_path.to_string_lossy().to_string()))
 }
 
+#[tauri::command]
+fn read_image_bytes(path: String) -> Result<Vec<u8>, String> {
+    fs::read(&path).map_err(|e| e.to_string())
+}
+
 fn run_magick(args: &[String]) -> Result<(), String> {
     let threads = magick_threads();
     let out = Command::new("magick")
@@ -551,12 +556,16 @@ fn upload_image(name: String, bytes: Vec<u8>) -> Result<UploadResult, String> {
 
 fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &str) {
     let percent = if total == 0 { 100 } else { ((done as f64 / total as f64) * 100.0).round() as i32 };
-    let _ = app.emit("process-progress", json!({
+    let payload = json!({
         "done": done,
         "total": total,
         "percent": percent,
         "message": message
-    }));
+    });
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = app2.emit("process-progress", payload);
+    });
 }
 
 #[tauri::command]
@@ -727,7 +736,8 @@ pub fn run() {
             get_thread_limit,
             get_max_threads,
             open_file,
-            save_output_as
+            save_output_as,
+            read_image_bytes
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

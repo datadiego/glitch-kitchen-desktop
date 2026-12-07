@@ -1,6 +1,25 @@
 const invoke = (...args) => window.__TAURI__.core.invoke(...args);
 const convertFileSrc = (p) => window.__TAURI__.core.convertFileSrc(p);
 
+async function setImageSrc(img, path) {
+  try {
+    const bytes = await invoke('read_image_bytes', { path });
+    const ext = (path.split('.').pop() || 'png').toLowerCase();
+    const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+      : ext === 'gif' ? 'image/gif'
+      : ext === 'webp' ? 'image/webp'
+      : 'image/png';
+    const oldUrl = img.dataset.blobUrl;
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }));
+    img.dataset.blobUrl = url;
+    img.src = url;
+  } catch (e) {
+    console.error('Failed to load image preview:', e, path);
+    try { img.src = convertFileSrc(path); } catch (_) {}
+  }
+}
+
 let pipelines = [];
 let inputFilenames = [];
 let inputPaths = [];
@@ -632,7 +651,7 @@ async function handleImageUpload(e) {
       imgContainer.appendChild(handle);
 
       const img = document.createElement('img');
-      img.src = convertFileSrc(data.path);
+      await setImageSrc(img, data.path);
       img.alt = file.name;
       img.dataset.path = data.path;
       img.dataset.filename = data.filename;
@@ -745,14 +764,15 @@ async function bake() {
       outputPaths = [];
       if (data.outputs) {
         outputPaths = data.outputs;
-        outputEl.innerHTML = '<div class="multi-preview">' + data.outputs.map((path, i) => `<img src="${convertFileSrc(path)}" alt="Output" data-path="${path.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" />`).join('') + '</div>';
+        outputEl.innerHTML = '<div class="multi-preview">' + data.outputs.map((path, i) => `<img alt="Output" data-path="${path.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" />`).join('') + '</div>';
       } else if (data.output) {
         outputPaths = [data.output];
-        outputEl.innerHTML = `<div class="multi-preview"><img src="${convertFileSrc(data.output)}" alt="Output" data-path="${data.output.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" /></div>`;
+        outputEl.innerHTML = `<div class="multi-preview"><img alt="Output" data-path="${data.output.replace(/"/g, '&quot;')}" class="output-image-clickable" title="Open in image viewer" /></div>`;
       }
       outputEl.querySelectorAll('.output-image-clickable').forEach(img => {
+        const p = img.getAttribute('data-path');
+        if (p) setImageSrc(img, p);
         img.addEventListener('click', async () => {
-          const p = img.getAttribute('data-path');
           if (!p) return;
           try { await invoke('open_file', { path: p }); } catch (e) { console.error('Open failed:', e); }
         });
@@ -958,10 +978,8 @@ document.getElementById('use-output-as-input-btn').addEventListener('click', asy
   const multiPreview = previewContainer.querySelector('.multi-preview');
   
   for (const path of outputPaths) {
-    const response = await fetch(convertFileSrc(path));
-    const blob = await response.blob();
+    const bytes = await invoke('read_image_bytes', { path });
     const filename = path.split('/').pop() || 'image.png';
-    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
 
     try {
       const data = await invoke('upload_image', { name: filename, bytes });
@@ -978,7 +996,7 @@ document.getElementById('use-output-as-input-btn').addEventListener('click', asy
       imgContainer.appendChild(handle);
 
       const img = document.createElement('img');
-      img.src = convertFileSrc(data.path);
+      await setImageSrc(img, data.path);
       img.alt = filename;
       img.dataset.path = data.path;
       img.dataset.filename = data.filename;
