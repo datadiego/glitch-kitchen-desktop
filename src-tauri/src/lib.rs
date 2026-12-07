@@ -27,6 +27,23 @@ fn work_dir() -> PathBuf {
     base
 }
 
+fn cleanup_work_dir(keep: &[String]) {
+    let dir = work_dir();
+    let keep_set: std::collections::HashSet<PathBuf> = keep.iter().map(|p| PathBuf::from(p)).collect();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if keep_set.contains(&path) { continue; }
+            // remove old generated outputs, temps, and frame dirs; keep only explicitly kept files
+            if path.is_dir() {
+                let _ = fs::remove_dir_all(&path);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OperationRecipe {
     pub id: String,
@@ -74,16 +91,16 @@ fn resolve_random_value(v: &Value) -> Value {
             if parts.len() == 2 {
                 if let (Ok(a), Ok(b)) = (parts[0].trim().parse::<f64>(), parts[1].trim().parse::<f64>()) {
                     let (min, max) = if a <= b { (a, b) } else { (b, a) };
-                    // simple pseudo-random using time+counter
-                    let seed = now_ms()
-                        .wrapping_mul(6364136223846793005)
-                        .wrapping_add(COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(1442695040888963407));
-                    let r = ((seed >> 11) as f64) / ((1u64 << 53) as f64); // 0..1
+                    // xorshift64* mix (good distribution even for rapid successive calls)
+                    let mut x = now_ms() ^ COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E3779B97F4A7C15);
+                    x ^= x >> 12;
+                    x ^= x << 25;
+                    x ^= x >> 27;
+                    let r = (x.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64 / ((1u64 << 53) as f64);
                     let span = (max - min + 1.0).max(1.0);
                     let mut val = (min + (r * span).floor()).floor();
                     if val < min { val = min; }
                     if val > max { val = max; }
-                    // return int if both ints
                     if min.fract() == 0.0 && max.fract() == 0.0 {
                         return Value::Number(serde_json::Number::from(val as i64));
                     }
@@ -551,6 +568,9 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
         let missing: Vec<String> = input_paths.iter().filter(|p| !Path::new(p).exists()).cloned().collect();
         if !missing.is_empty() { return err(format!("File not found: {}", missing.join(", "))); }
 
+        // Keep only current inputs; remove previous outputs/intermediates
+        cleanup_work_dir(&input_paths);
+
         let total = input_paths.len().max(1);
         emit_progress(&app, 0, total, "Starting...");
 
@@ -692,6 +712,7 @@ fn generate_script(pipelines: Vec<Pipeline>) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    cleanup_work_dir(&[]);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
