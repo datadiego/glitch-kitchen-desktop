@@ -756,70 +756,6 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
     }).await.unwrap_or_else(|e| err(format!("Task failed: {}", e)))
 }
 
-fn shell_escape(arg: &str) -> String {
-    if arg.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,/%:+#=()@".contains(c)) {
-        return arg.to_string();
-    }
-    format!("'{}'", arg.replace('\'', "'\\''"))
-}
-
-#[tauri::command]
-fn generate_script(pipelines: Vec<Pipeline>) -> String {
-    let mut lines: Vec<String> = vec![
-        "#!/bin/bash".into(),
-        "".into(),
-        "# Glitch Kitchen Script".into(),
-        "# Generated automatically".into(),
-        "".into(),
-        "set -e".into(),
-        "".into(),
-        "if [ -z \"$1\" ]; then".into(),
-        "  echo \"Usage: $0 <input-image>\"".into(),
-        "  echo \"Example: $0 my-image.png\"".into(),
-        "  exit 1".into(),
-        "fi".into(),
-        "".into(),
-        "INPUT=\"$1\"".into(),
-        "BASENAME=\"${INPUT%.*}\"".into(),
-        "EXT=\"${INPUT##*.}\"".into(),
-        "".into(),
-    ];
-
-    let mut output_var = "$INPUT".to_string();
-    let mut intermediate_count: usize = 0;
-    let total = pipelines.len();
-
-    for (p_idx, pipeline) in pipelines.iter().enumerate() {
-        let name = if pipeline.name.is_empty() { format!("Pipeline {}", p_idx + 1) } else { pipeline.name.clone() };
-        lines.push(format!("# {}", name));
-        lines.push("".into());
-        let repeat = pipeline.repeat.max(1);
-        for r in 0..repeat {
-            let is_last = p_idx == total - 1 && r == repeat - 1;
-            let current_output = if is_last {
-                "${BASENAME}_glitched.${EXT}".to_string()
-            } else if intermediate_count == 0 {
-                "${BASENAME}_step1.${EXT}".to_string()
-            } else {
-                format!("${{BASENAME}}_step{}.${{EXT}}", intermediate_count + 1)
-            };
-
-            if !pipeline.recipe.is_empty() {
-                let cmd_parts = build_magick_command(&pipeline.recipe);
-                let mut cmd = format!("magick {}", output_var);
-                for part in cmd_parts { cmd.push(' '); cmd.push_str(&shell_escape(&part)); }
-                cmd.push(' '); cmd.push_str(&current_output);
-                lines.push(cmd);
-                output_var = current_output;
-                intermediate_count += 1;
-            }
-        }
-        lines.push("".into());
-    }
-
-    lines.push("echo \"Done! Output: ${BASENAME}_glitched.${EXT}\"".into());
-    lines.join("\n")
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -833,7 +769,6 @@ pub fn run() {
             read_pipeline,
             upload_image,
             process_images,
-            generate_script,
             set_thread_limit,
             get_thread_limit,
             get_max_threads,

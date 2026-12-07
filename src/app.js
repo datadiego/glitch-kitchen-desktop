@@ -1039,26 +1039,6 @@ document.getElementById('use-output-as-input-btn').addEventListener('click', asy
   triggerAutoBake();
 });
 
-document.getElementById('download-script-btn').addEventListener('click', async () => {
-  if (!pipelines.some(p => p.recipe.length > 0)) {
-    alert('Add some operations to your pipeline first!');
-    return;
-  }
-
-  try {
-    const script = await invoke('generate_script', { pipelines });
-    const blob = new Blob([script], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'glitch-kitchen.sh';
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (err) {
-    console.error('Download script failed:', err);
-    alert('Failed to generate script');
-  }
-});
 
 function initTheme() {
   const select = document.getElementById('theme-select');
