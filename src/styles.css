@@ -91,10 +91,11 @@ header .header-actions {
 
 .menu-btn {
   display: flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 1.6rem;
   color: var(--text);
   padding: 0.25rem;
   line-height: 1;
@@ -102,6 +103,10 @@ header .header-actions {
 
 .menu-btn:hover {
   color: var(--accent);
+}
+
+.menu-btn .menu-icon {
+  display: block;
 }
 
 @media (max-width: 768px) {
