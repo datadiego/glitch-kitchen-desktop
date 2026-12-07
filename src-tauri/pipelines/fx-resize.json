@@ -1,0 +1,30 @@
+{
+  "pipelines": [
+    {
+      "id": 1775896648622,
+      "name": "Resize 100 times",
+      "recipe": [
+        {
+          "args": {
+            "filter": "lanczos",
+            "height": "799",
+            "interpolate": "nearest",
+            "width": "799"
+          },
+          "id": "resize"
+        },
+        {
+          "args": {
+            "filter": "point",
+            "height": "800",
+            "interpolate": "nearest",
+            "width": 800
+          },
+          "id": "resize"
+        }
+      ],
+      "repeat": 100
+    }
+  ],
+  "version": 1
+}
