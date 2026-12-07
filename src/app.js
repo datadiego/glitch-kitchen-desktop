@@ -616,8 +616,8 @@ function triggerAutoBake() {
 
 function getBeepVolume() {
   const el = document.getElementById('beep-volume');
-  const v = el ? parseInt(el.value, 10) : 80;
-  return Math.max(0, Math.min(100, Number.isFinite(v) ? v : 80)) / 100;
+  const v = el ? parseInt(el.value, 10) : 10;
+  return Math.max(0, Math.min(100, Number.isFinite(v) ? v : 10)) / 100;
 }
 
 async function playNotificationSound() {
@@ -1057,6 +1057,22 @@ document.getElementById('download-script-btn').addEventListener('click', async (
   }
 });
 
+function initTheme() {
+  const select = document.getElementById('theme-select');
+  const saved = localStorage.getItem('gk_theme') || 'dark';
+  const theme = ['dark', 'light', 'gruvbox', 'high-contrast'].includes(saved) ? saved : 'dark';
+  document.documentElement.dataset.theme = theme;
+  if (select) {
+    select.value = theme;
+    select.addEventListener('change', () => {
+      const v = select.value;
+      document.documentElement.dataset.theme = v;
+      localStorage.setItem('gk_theme', v);
+    });
+  }
+}
+initTheme();
+
 function initSettingsToggles() {
   const pairs = [
     ['notify-enabled', 'gk_notify_enabled', false],
@@ -1078,8 +1094,8 @@ function initBeepVolume() {
   const valueEl = document.getElementById('beep-volume-value');
   if (!input) return;
   const saved = localStorage.getItem('gk_beep_volume');
-  let val = saved !== null ? parseInt(saved, 10) : 80;
-  if (!Number.isFinite(val)) val = 80;
+  let val = saved !== null ? parseInt(saved, 10) : 10;
+  if (!Number.isFinite(val)) val = 10;
   val = Math.max(0, Math.min(100, val));
   input.value = String(val);
   const render = (v) => { if (valueEl) valueEl.textContent = `${v}%`; };

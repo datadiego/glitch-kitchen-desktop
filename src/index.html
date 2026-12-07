@@ -33,6 +33,15 @@
         <button class="close-menu" id="close-menu">&times;</button>
         <h2>Settings</h2>
         <label class="setting-item">
+          <span>Theme</span>
+          <select id="theme-select" class="setting-select">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="gruvbox">Gruvbox</option>
+            <option value="high-contrast">High Contrast</option>
+          </select>
+        </label>
+        <label class="setting-item">
           <input type="checkbox" id="auto-bake">
           Auto Bake
         </label>
@@ -47,9 +56,9 @@
         <div class="setting-item setting-item-col">
           <div class="setting-row-top">
             <span>Beep volume</span>
-            <span id="beep-volume-value" class="setting-value">80%</span>
+            <span id="beep-volume-value" class="setting-value">10%</span>
           </div>
-          <input type="range" id="beep-volume" min="0" max="100" value="80" class="setting-range">
+          <input type="range" id="beep-volume" min="0" max="100" value="10" class="setting-range">
         </div>
         <div class="setting-item setting-item-col">
           <div class="setting-row-top">

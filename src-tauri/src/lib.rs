@@ -378,7 +378,7 @@ fn send_notification(title: String, body: String) {
 #[tauri::command]
 fn play_beep(volume: Option<f32>) {
     // Try common system players; no extra app deps.
-    let vol = volume.unwrap_or(0.8).clamp(0.0, 1.0);
+    let vol = volume.unwrap_or(0.1).clamp(0.0, 1.0);
     if vol <= 0.0 { return; }
     std::thread::spawn(move || {
         #[cfg(target_os = "windows")]
