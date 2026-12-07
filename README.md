@@ -55,6 +55,58 @@ Start-Process .\$($asset.name)
 
 > También puedes descargar manualmente desde [Releases](../../releases/latest).
 
+## Desarrollo
+
+Requisitos comunes:
+- [Rust](https://rustup.rs/) (incluye `cargo`)
+- Node.js + npm (o Bun)
+- [ImageMagick](https://imagemagick.org/) (`magick` en PATH)
+- Dependencias de sistema de Tauri v2
+
+### Fedora
+
+```bash
+sudo dnf install -y \
+  webkit2gtk4.1-devel gtk3-devel openssl-devel curl wget file \
+  libappindicator-gtk3-devel librsvg2-devel libsoup3-devel \
+  javascriptcoregtk4.1-devel gcc gcc-c++ make ImageMagick nodejs npm
+
+# Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+### Ubuntu / Debian
+
+```bash
+sudo apt install -y \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+  libsoup-3.0-dev libjavascriptcoregtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev imagemagick nodejs npm
+
+# Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+### Arch Linux
+
+```bash
+sudo pacman -S --needed \
+  webkit2gtk-4.1 base-devel curl wget file openssl \
+  appmenu-gtk-module libappindicator-gtk3 librsvg libsoup3 imagemagick nodejs npm
+
+# Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+### Ejecutar en desarrollo
+
+```bash
+npm install
+npm run dev
+```
+
+> También puedes usar `bun install` / `bun run dev`.
+
 ## Uso
 
 En el panel de la izquierda tienes diferentes **operaciones**, son los efectos y modificaciones que puedes realizar a tu imagen.
