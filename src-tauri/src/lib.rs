@@ -12,6 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(0); // 0 = auto
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static RNG_STATE: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -85,6 +86,36 @@ fn err(msg: impl Into<String>) -> ProcessResult {
     ProcessResult { success: false, output: None, outputs: None, error: Some(msg.into()) }
 }
 
+fn set_rng_seed(seed: u64) {
+    let mut g = RNG_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    // mix so seed 0 is valid/distinct
+    *g = Some(seed ^ 0x6A09E667F3BCC909);
+}
+fn clear_rng_seed() {
+    let mut g = RNG_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    *g = None;
+}
+fn next_rand_u64() -> u64 {
+    // Seeded mode: deterministic xorshift64*
+    if let Ok(mut g) = RNG_STATE.lock() {
+        if let Some(state) = g.as_mut() {
+            let mut x = *state;
+            if x == 0 { x = 0x9E3779B97F4A7C15; }
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            *state = x;
+            return x.wrapping_mul(0x2545F4914F6CDD1D);
+        }
+    }
+    // Unseeded: time/counter-based (previous behavior)
+    let mut x = now_ms() ^ COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E3779B97F4A7C15);
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    x.wrapping_mul(0x2545F4914F6CDD1D)
+}
+
 fn resolve_random_value(v: &Value) -> Value {
     if let Value::String(s) = v {
         if s.contains(':') {
@@ -92,12 +123,8 @@ fn resolve_random_value(v: &Value) -> Value {
             if parts.len() == 2 {
                 if let (Ok(a), Ok(b)) = (parts[0].trim().parse::<f64>(), parts[1].trim().parse::<f64>()) {
                     let (min, max) = if a <= b { (a, b) } else { (b, a) };
-                    // xorshift64* mix (good distribution even for rapid successive calls)
-                    let mut x = now_ms() ^ COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E3779B97F4A7C15);
-                    x ^= x >> 12;
-                    x ^= x << 25;
-                    x ^= x >> 27;
-                    let r = (x.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64 / ((1u64 << 53) as f64);
+                    let n = next_rand_u64();
+                    let r = (n >> 11) as f64 / ((1u64 << 53) as f64);
                     let span = (max - min + 1.0).max(1.0);
                     let mut val = (min + (r * span).floor()).floor();
                     if val < min { val = min; }
@@ -550,9 +577,10 @@ fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
 }
 
 fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
-    if pipeline.recipe.is_empty() { return Ok(input.to_string()); }
+    let recipe: Vec<OperationRecipe> = pipeline.recipe.iter().filter(|op| op.id != "seed").cloned().collect();
+    if recipe.is_empty() { return Ok(input.to_string()); }
     let repeat = pipeline.repeat.max(1);
-    let module_count = pipeline.recipe.len().max(1);
+    let module_count = recipe.len().max(1);
     let total_steps = (repeat as usize) * module_count;
 
     let mut current = input.to_string();
@@ -567,7 +595,7 @@ fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_e
         // Run modules one by one so we can report real-time module progress.
         // Intermediates use .miff (lossless) except the final output which uses the target format.
         let mut iter_input = current.clone();
-        for (m, op) in pipeline.recipe.iter().enumerate() {
+        for (m, op) in recipe.iter().enumerate() {
             if CANCEL.load(Ordering::Relaxed) {
                 for f in &temp_files { let _ = fs::remove_file(f); }
                 return Err("Cancelled".to_string());
@@ -611,8 +639,11 @@ fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_e
 fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
     let mut current = input_file.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
-    let active: Vec<&Pipeline> = pipelines.iter().filter(|p| !p.recipe.is_empty()).collect();
-    let total_steps: usize = active.iter().map(|p| (p.repeat.max(1) as usize) * p.recipe.len().max(1)).sum();
+    let active: Vec<&Pipeline> = pipelines.iter().filter(|p| p.recipe.iter().any(|op| op.id != "seed")).collect();
+    let total_steps: usize = active.iter().map(|p| {
+        let n = p.recipe.iter().filter(|op| op.id != "seed").count().max(1);
+        (p.repeat.max(1) as usize) * n
+    }).sum();
     let mut base: usize = 0;
 
     for i in 0..active.len() {
@@ -636,7 +667,8 @@ fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, 
         };
 
         let pipeline_name = if pipeline.name.trim().is_empty() { format!("Pipeline {}", i + 1) } else { pipeline.name.clone() };
-        let pipeline_steps = (pipeline.repeat.max(1) as usize) * pipeline.recipe.len().max(1);
+        let real_count = pipeline.recipe.iter().filter(|op| op.id != "seed").count().max(1);
+        let pipeline_steps = (pipeline.repeat.max(1) as usize) * real_count;
         let p_progress = |done: usize, _local_total: usize, msg: &str, module: &str| {
             let global_done = base + done;
             let prefix = if active.len() > 1 { format!("[{}/{} {}] ", i + 1, active.len(), pipeline_name) } else { String::new() };
@@ -826,8 +858,16 @@ fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &st
 async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelines: Vec<Pipeline>) -> ProcessResult {
     CANCEL.store(false, Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
+        clear_rng_seed();
+        for pl in &pipelines {
+            if let Some(seed_op) = pl.recipe.iter().find(|op| op.id == "seed") {
+                let v = seed_op.args.get("value").and_then(|v| v.as_i64()).unwrap_or(42);
+                set_rng_seed(v as u64);
+                break;
+            }
+        }
         let dir = work_dir();
-        if let Err(e) = fs::create_dir_all(&dir) { return err(e.to_string()); }
+        if let Err(e) = fs::create_dir_all(&dir) { clear_rng_seed(); return err(e.to_string()); }
 
         let missing: Vec<String> = input_paths.iter().filter(|p| !Path::new(p).exists()).cloned().collect();
         if !missing.is_empty() { return err(format!("File not found: {}", missing.join(", "))); }

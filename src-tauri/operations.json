@@ -1,5 +1,21 @@
 [
   {
+    "id": "seed",
+    "name": "Seed",
+    "category": "Utility",
+    "description": "Set random seed for reproducible random values",
+    "args": [
+      {
+        "name": "value",
+        "label": "Seed",
+        "type": "number",
+        "default": 42,
+        "min": 0,
+        "max": 999999999
+      }
+    ]
+  },
+  {
     "id": "resize",
     "name": "Resize",
     "category": "Transform",
