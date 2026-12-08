@@ -740,6 +740,14 @@ async function bake() {
   document.title = 'baking...';
   const stopBtn = document.getElementById('stop-btn');
   if (stopBtn) { stopBtn.hidden = false; stopBtn.disabled = false; }
+  const progressOverlay = document.getElementById('progress-overlay');
+  const progressMsgEl = document.getElementById('progress-overlay-message');
+  const progressFill = document.getElementById('progress-overlay-fill');
+  const progressPctEl = document.getElementById('progress-overlay-percent');
+  if (progressOverlay) progressOverlay.hidden = false;
+  if (progressMsgEl) progressMsgEl.textContent = 'Starting';
+  if (progressFill) progressFill.style.width = '0%';
+  if (progressPctEl) progressPctEl.textContent = '0%';
   
   btn.disabled = true;
   btn.classList.add('loading');
@@ -751,6 +759,7 @@ async function bake() {
   
   let randomStr = Math.random().toString(36).slice(2, 10);
   let progressMsg = 'Baking...';
+  let bakeBtnText = randomStr;
   btn.textContent = randomStr;
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*▓▒░⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬╱╲╳';
   const interval = setInterval(() => {
@@ -761,7 +770,8 @@ async function bake() {
       next[idx] = chars[Math.floor(Math.random() * chars.length)];
     }
     randomStr = next.join('');
-    btn.textContent = randomStr;
+    // keep animating only when no real percent is being shown
+    if (!String(bakeBtnText).startsWith('Baking ')) btn.textContent = randomStr;
   }, 16);
 
   let unlistenProgress = null;
@@ -769,15 +779,47 @@ async function bake() {
     if (window.__TAURI__?.event?.listen) {
       unlistenProgress = await window.__TAURI__.event.listen('process-progress', (event) => {
         const p = event.payload || {};
-        progressMsg = p.message || progressMsg;
+        const msg = p.message || 'Processing';
+        const detailMsg = p.detailMessage || '';
+        const moduleMsg = p.module || '';
+        const hasDetail = Number(p.detailTotal || 0) > 0;
+        const detailPct = hasDetail ? Math.max(0, Math.min(100, Number(p.detailPercent ?? 0))) : null;
+        const overallPct = Number(p.total || 0) > 0
+          ? Math.max(0, Math.min(100, Number(p.percent ?? Math.round((Number(p.done || 0) / Number(p.total || 1)) * 100))))
+          : null;
+        // Main line: only image progress
+        const mainMsg = msg;
+        // Second line: module + repeat/frame detail
+        let subMsg = '';
+        if (moduleMsg && detailMsg) subMsg = `${moduleMsg} · ${detailMsg}`;
+        else subMsg = moduleMsg || detailMsg || '';
+        progressMsg = subMsg ? `${mainMsg} - ${subMsg}` : mainMsg;
         const statusEl = document.getElementById('bake-status');
         if (statusEl) statusEl.textContent = progressMsg;
+
+        const overlay = document.getElementById('progress-overlay');
+        const msgEl = document.getElementById('progress-overlay-message');
+        const fillEl = document.getElementById('progress-overlay-fill');
+        const pctEl = document.getElementById('progress-overlay-percent');
+        if (overlay) overlay.hidden = false;
+        if (msgEl) msgEl.textContent = mainMsg;
+        const shownPct = detailPct ?? overallPct;
+        if (fillEl) fillEl.style.width = `${shownPct ?? 0}%`;
+        if (pctEl) {
+          if (hasDetail) pctEl.textContent = `${detailPct}% (${Number(p.detailDone||0)}/${Number(p.detailTotal||0)})`;
+          else if (overallPct != null) pctEl.textContent = `${overallPct}%`;
+          else pctEl.textContent = '...';
+        }
+        if (shownPct != null) {
+          bakeBtnText = `Baking ${shownPct}%`;
+          btn.textContent = bakeBtnText;
+        }
       });
     }
   } catch (_) { /* progress listener optional */ }
 
   const outputEl = document.getElementById('output-preview');
-  outputEl.innerHTML = '<span class="bake-status" id="bake-status">Baking...</span>';
+  // keep previous output visible while baking (progress shown in overlay)
 
   try {
     const data = await invoke('process_images', {
@@ -824,13 +866,13 @@ async function bake() {
   } finally {
     clearInterval(interval);
     if (typeof unlistenProgress === 'function') { try { unlistenProgress(); } catch (_) {} }
-    const statusEl = document.getElementById('bake-status');
-    if (statusEl) statusEl.remove();
     btn.classList.remove('loading');
     btn.textContent = 'Bake!';
     btn.disabled = false;
     const stopBtn = document.getElementById('stop-btn');
     if (stopBtn) { stopBtn.hidden = true; stopBtn.disabled = false; }
+    const progressOverlay = document.getElementById('progress-overlay');
+    if (progressOverlay) progressOverlay.hidden = true;
     document.title = 'ready!';
     downloadBtn.disabled = !outputPaths.length;
     useOutputBtn.disabled = !outputPaths.length;

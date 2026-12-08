@@ -549,9 +549,11 @@ fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
     })
 }
 
-fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path) -> Result<String, String> {
+fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
     if pipeline.recipe.is_empty() { return Ok(input.to_string()); }
     let repeat = pipeline.repeat.max(1);
+    let module_count = pipeline.recipe.len().max(1);
+    let total_steps = (repeat as usize) * module_count;
 
     let mut current = input.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
@@ -560,33 +562,58 @@ fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_e
             for f in &temp_files { let _ = fs::remove_file(f); }
             return Err("Cancelled".to_string());
         }
-        let is_last = i == repeat - 1;
-        let temp_output = if is_last {
-            output_path.to_string()
-        } else {
-            // Preserve format between iterations so lossy codecs (JPEG) accumulate artifacts.
-            let p = client_dir.join(format!("temp-{}-{}.{}", uid(), i, final_ext));
-            temp_files.push(p.clone());
-            p.to_string_lossy().to_string()
-        };
+        let is_last_iter = i == repeat - 1;
 
-        let mut magick_args: Vec<String> = vec![current.clone()];
-        magick_args.extend(build_magick_command(&pipeline.recipe));
-        magick_args.push(temp_output.clone());
-        if let Err(e) = run_magick(&magick_args) {
-            for f in &temp_files { let _ = fs::remove_file(f); }
-            return Err(e);
+        // Run modules one by one so we can report real-time module progress.
+        // Intermediates use .miff (lossless) except the final output which uses the target format.
+        let mut iter_input = current.clone();
+        for (m, op) in pipeline.recipe.iter().enumerate() {
+            if CANCEL.load(Ordering::Relaxed) {
+                for f in &temp_files { let _ = fs::remove_file(f); }
+                return Err("Cancelled".to_string());
+            }
+            let is_last_module = m == module_count - 1;
+            let step_num = (i as usize) * module_count + m + 1;
+            let op_name = if op.id.trim().is_empty() { format!("module {}", m + 1) } else { op.id.clone() };
+            let module_label = format!("{} ({}/{})", op_name, m + 1, module_count);
+            progress(step_num, total_steps, &format!("Repeat {}/{}", i + 1, repeat), &module_label);
+
+            let target = if is_last_iter && is_last_module {
+                output_path.to_string()
+            } else if is_last_module {
+                // end of iteration but not last iteration: preserve target format for lossy accumulation
+                let p = client_dir.join(format!("temp-{}-{}.{}", uid(), i, final_ext));
+                temp_files.push(p.clone());
+                p.to_string_lossy().to_string()
+            } else {
+                // intermediate module: lossless
+                let p = client_dir.join(format!("temp-{}-{}-{}.miff", uid(), i, m));
+                temp_files.push(p.clone());
+                p.to_string_lossy().to_string()
+            };
+
+            let mut magick_args: Vec<String> = vec![iter_input.clone()];
+            magick_args.extend(build_magick_command(&[op.clone()]));
+            magick_args.push(target.clone());
+            if let Err(e) = run_magick(&magick_args) {
+                for f in &temp_files { let _ = fs::remove_file(f); }
+                return Err(e);
+            }
+            iter_input = target;
         }
-        if !is_last { current = temp_output; }
+
+        if !is_last_iter { current = iter_input; }
     }
     for f in &temp_files { let _ = fs::remove_file(f); }
     Ok(output_path.to_string())
 }
 
-fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, final_ext: &str, client_dir: &Path) -> Result<String, String> {
+fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
     let mut current = input_file.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
     let active: Vec<&Pipeline> = pipelines.iter().filter(|p| !p.recipe.is_empty()).collect();
+    let total_steps: usize = active.iter().map(|p| (p.repeat.max(1) as usize) * p.recipe.len().max(1)).sum();
+    let mut base: usize = 0;
 
     for i in 0..active.len() {
         let pipeline = active[i];
@@ -608,13 +635,23 @@ fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, 
             s
         };
 
-        match process_pipeline(pipeline, &current, &target, &pipeline_ext, client_dir) {
+        let pipeline_name = if pipeline.name.trim().is_empty() { format!("Pipeline {}", i + 1) } else { pipeline.name.clone() };
+        let pipeline_steps = (pipeline.repeat.max(1) as usize) * pipeline.recipe.len().max(1);
+        let p_progress = |done: usize, _local_total: usize, msg: &str, module: &str| {
+            let global_done = base + done;
+            let prefix = if active.len() > 1 { format!("[{}/{} {}] ", i + 1, active.len(), pipeline_name) } else { String::new() };
+            let detail = format!("{}{}", prefix, msg);
+            progress(global_done, total_steps, &detail, module);
+        };
+
+        match process_pipeline(pipeline, &current, &target, &pipeline_ext, client_dir, &p_progress) {
             Ok(result) => current = result,
             Err(e) => {
                 for f in &temp_files { let _ = fs::remove_file(f); }
                 return Err(e);
             }
         }
+        base += pipeline_steps;
     }
 
     for f in &temp_files { let _ = fs::remove_file(f); }
@@ -625,7 +662,7 @@ fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, 
     Ok(output_path.to_string())
 }
 
-fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &str, client_dir: &Path) -> Result<String, String> {
+fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
     let frames_dir = client_dir.join(format!("frames-{}", uid()));
     fs::create_dir_all(&frames_dir).map_err(|e| e.to_string())?;
 
@@ -657,6 +694,7 @@ fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &
         let mut i = 0;
         while i < frames.len() {
             if CANCEL.load(Ordering::Relaxed) { return Err("Cancelled".to_string()); }
+            progress(i.min(frames.len()), frames.len(), &format!("GIF frame {}/{}", (i + 1).min(frames.len()), frames.len()), "");
             let end = (i + max_jobs).min(frames.len());
             let mut handles = Vec::new();
             for idx in i..end {
@@ -665,7 +703,8 @@ fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &
                 let pipelines = pipelines.to_vec();
                 let client_dir = client_dir.to_path_buf();
                 handles.push(std::thread::spawn(move || -> (usize, Result<String, String>) {
-                    let r = apply_pipelines(&frame.to_string_lossy(), &pipelines, &frame_out.to_string_lossy(), "png", &client_dir);
+                    let noop = |_d: usize, _t: usize, _m: &str, _mod: &str| {};
+                    let r = apply_pipelines(&frame.to_string_lossy(), &pipelines, &frame_out.to_string_lossy(), "png", &client_dir, &noop);
                     (idx, r)
                 }));
             }
@@ -674,6 +713,7 @@ fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &
                 processed[idx] = r?;
             }
             i = end;
+            progress(i.min(frames.len()), frames.len(), &format!("GIF frame {}/{}", i.min(frames.len()), frames.len()), "");
         }
 
         let mut combine: Vec<String> = vec!["-loop".into(), "0".into()];
@@ -762,13 +802,19 @@ fn upload_image(name: String, bytes: Vec<u8>) -> Result<UploadResult, String> {
     Ok(UploadResult { id, filename, path: path.to_string_lossy().to_string() })
 }
 
-fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &str) {
+fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &str, detail_done: usize, detail_total: usize, detail_message: &str, module_message: &str) {
     let percent = if total == 0 { 100 } else { ((done as f64 / total as f64) * 100.0).round() as i32 };
+    let detail_percent = if detail_total == 0 { 0 } else { ((detail_done as f64 / detail_total as f64) * 100.0).round() as i32 };
     let payload = json!({
         "done": done,
         "total": total,
         "percent": percent,
-        "message": message
+        "message": message,
+        "detailDone": detail_done,
+        "detailTotal": detail_total,
+        "detailPercent": detail_percent,
+        "detailMessage": detail_message,
+        "module": module_message
     });
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -790,7 +836,7 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
         cleanup_work_dir(&input_paths);
 
         let total = input_paths.len().max(1);
-        emit_progress(&app, 0, total, "Starting...");
+        emit_progress(&app, 0, total, "Starting", 0, 0, "", "");
 
         let has_animate = pipelines.iter().any(|p| p.recipe.iter().any(|op| op.id == "animate"));
         if has_animate && input_paths.len() > 1 {
@@ -800,7 +846,7 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
             let infinite = animate_op.and_then(|op| op.args.get("infinite")).and_then(|v| v.as_str()).unwrap_or("true") == "true";
             let loop_arg = if infinite { "0" } else { "1" };
 
-            emit_progress(&app, 0, 2, "Creating animation...");
+            emit_progress(&app, 0, 2, "Creating animation", 0, 0, "", "");
             let output_path = dir.join(format!("output-{}.gif", uid()));
             let mut args: Vec<String> = vec!["-delay".into(), delay.to_string(), "-loop".into(), loop_arg.into()];
             for p in &input_paths { args.push(p.clone()); }
@@ -809,12 +855,16 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
 
             let final_pipelines: Vec<Pipeline> = pipelines.into_iter().filter(|p| !p.recipe.iter().any(|op| op.id == "animate")).collect();
             if !final_pipelines.is_empty() {
-                emit_progress(&app, 1, 2, "Processing animation frames...");
-                if let Err(e) = process_gif_animated(&output_path.to_string_lossy(), &final_pipelines, &output_path.to_string_lossy(), &dir) {
+                emit_progress(&app, 1, 2, "Processing animation frames", 0, 0, "", "");
+                let app_progress = app.clone();
+                let cb = move |d: usize, t: usize, msg: &str, module: &str| {
+                    emit_progress(&app_progress, 1, 2, "Processing animation frames", d, t, msg, module);
+                };
+                if let Err(e) = process_gif_animated(&output_path.to_string_lossy(), &final_pipelines, &output_path.to_string_lossy(), &dir, &cb) {
                     return err(e);
                 }
             }
-            emit_progress(&app, 2, 2, "Done");
+            emit_progress(&app, 2, 2, "Done", 1, 1, "Done", "");
             return ProcessResult { success: true, output: Some(output_path.to_string_lossy().to_string()), outputs: None, error: None };
         }
 
@@ -824,7 +874,8 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
             if CANCEL.load(Ordering::Relaxed) {
                 return err("Cancelled");
             }
-            emit_progress(&app, index, total, &format!("Processing image {}/{}...", index + 1, total));
+            let img_msg = format!("Processing image {}/{}", index + 1, total);
+            emit_progress(&app, index, total, &img_msg, 0, 0, "", "");
             let is_gif_input = is_gif(path);
             let last_recipe = pipelines.last().map(|p| p.recipe.as_slice()).unwrap_or(&[]);
             let last_has_quality = has_quality(last_recipe);
@@ -837,28 +888,34 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
             let output_path = dir.join(format!("output-{}-{}.{}", uid(), index, final_ext));
             let output_str = output_path.to_string_lossy().to_string();
 
+            let app_progress = app.clone();
+            let img_msg2 = img_msg.clone();
+            let cb = move |d: usize, t: usize, msg: &str, module: &str| {
+                emit_progress(&app_progress, index, total, &img_msg2, d, t, msg, module);
+            };
+
             let result = if is_gif_input {
                 if final_ext == "gif" {
-                    process_gif_animated(path, &pipelines, &output_str, &dir)
+                    process_gif_animated(path, &pipelines, &output_str, &dir, &cb)
                 } else {
                     let first_frame = format!("{}[0]", path);
-                    apply_pipelines(&first_frame, &pipelines, &output_str, &final_ext, &dir)
+                    apply_pipelines(&first_frame, &pipelines, &output_str, &final_ext, &dir, &cb)
                 }
             } else {
-                apply_pipelines(path, &pipelines, &output_str, &final_ext, &dir)
+                apply_pipelines(path, &pipelines, &output_str, &final_ext, &dir, &cb)
             };
 
             match result {
                 Ok(out) => outputs.push(out),
                 Err(e) => errors.push(e),
             }
-            emit_progress(&app, index + 1, total, &format!("Processed {}/{}", index + 1, total));
+            emit_progress(&app, index + 1, total, &format!("Processing image {}/{}", index + 1, total), 1, 1, "", "");
         }
 
         if !errors.is_empty() {
             return ProcessResult { success: false, output: None, outputs: Some(outputs), error: Some(errors.join(", ")) };
         }
-        emit_progress(&app, total, total, "Done");
+        emit_progress(&app, total, total, "Done", 1, 1, "Done", "");
         if input_paths.len() == 1 {
             return ProcessResult { success: true, output: outputs.into_iter().next(), outputs: None, error: None };
         }
