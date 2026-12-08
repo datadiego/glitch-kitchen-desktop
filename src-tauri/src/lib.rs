@@ -785,18 +785,32 @@ fn pipelines_dir_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
     out
 }
 
+fn resolve_pipelines_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    // Use a single source dir to avoid "ghost" presets from merged locations.
+    // Prefer the first existing candidate that contains pipeline json files.
+    let mut first_existing: Option<PathBuf> = None;
+    for dir in pipelines_dir_candidates(app) {
+        if dir.is_dir() {
+            if first_existing.is_none() { first_existing = Some(dir.clone()); }
+            let has_json = fs::read_dir(&dir).ok().into_iter().flat_map(|e| e.flatten()).any(|e| {
+                e.path().extension().and_then(|x| x.to_str()) == Some("json")
+            });
+            if has_json { return Some(dir); }
+        }
+    }
+    first_existing
+}
+
 #[tauri::command]
 fn list_pipelines(app: tauri::AppHandle) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
-    for dir in pipelines_dir_candidates(&app) {
+    if let Some(dir) = resolve_pipelines_dir(&app) {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("json") {
                     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                        if !files.iter().any(|f| f == name) {
-                            files.push(name.to_string());
-                        }
+                        files.push(name.to_string());
                     }
                 }
             }
@@ -812,14 +826,13 @@ fn read_pipeline(name: String, app: tauri::AppHandle) -> Result<Value, String> {
     if name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Invalid pipeline name".into());
     }
-    for dir in pipelines_dir_candidates(&app) {
-        let path = dir.join(&name);
-        if path.is_file() {
-            let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-            return serde_json::from_str(&content).map_err(|e| e.to_string());
-        }
+    let dir = resolve_pipelines_dir(&app).ok_or_else(|| "Pipelines directory not found".to_string())?;
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err("Unknown pipeline".into());
     }
-    Err("Unknown pipeline".into())
+    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

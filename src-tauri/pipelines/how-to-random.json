@@ -1,0 +1,30 @@
+{
+  "pipelines": [
+    {
+      "id": 1796731987492,
+      "name": "Pipeline 1",
+      "recipe": [
+        {
+          "args": {
+            "text": "Puedes generar valores aleatorios en cualquier parámetro numérico con la expresión \"min:max\"\n0:180 -> Genera un valor entre 0 y 180\n\nEl modulo \"Seed\" permite controlar la generación de valores aleatorios"
+          },
+          "id": "note"
+        },
+        {
+          "args": {
+            "value": 42
+          },
+          "id": "seed"
+        },
+        {
+          "args": {
+            "degrees": "1:80"
+          },
+          "id": "rotate"
+        }
+      ],
+      "repeat": 1
+    }
+  ],
+  "version": 1
+}

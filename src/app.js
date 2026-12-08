@@ -1005,10 +1005,12 @@ document.getElementById('load-btn').addEventListener('click', async () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && document.title === 'ready!') {
-    document.title = 'glitch-kitchen';
+  if (!document.hidden) {
+    if (document.title === 'ready!') document.title = 'glitch-kitchen';
+    loadPipelineList();
   }
 });
+window.addEventListener('focus', () => { loadPipelineList(); });
 
 async function loadPipelineList() {
   try {
