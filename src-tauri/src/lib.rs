@@ -577,7 +577,7 @@ fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
 }
 
 fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
-    let recipe: Vec<OperationRecipe> = pipeline.recipe.iter().filter(|op| op.id != "seed").cloned().collect();
+    let recipe: Vec<OperationRecipe> = pipeline.recipe.iter().filter(|op| op.id != "seed" && op.id != "note").cloned().collect();
     if recipe.is_empty() { return Ok(input.to_string()); }
     let repeat = pipeline.repeat.max(1);
     let module_count = recipe.len().max(1);
@@ -639,9 +639,9 @@ fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_e
 fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, final_ext: &str, client_dir: &Path, progress: &dyn Fn(usize, usize, &str, &str)) -> Result<String, String> {
     let mut current = input_file.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
-    let active: Vec<&Pipeline> = pipelines.iter().filter(|p| p.recipe.iter().any(|op| op.id != "seed")).collect();
+    let active: Vec<&Pipeline> = pipelines.iter().filter(|p| p.recipe.iter().any(|op| op.id != "seed" && op.id != "note")).collect();
     let total_steps: usize = active.iter().map(|p| {
-        let n = p.recipe.iter().filter(|op| op.id != "seed").count().max(1);
+        let n = p.recipe.iter().filter(|op| op.id != "seed" && op.id != "note").count().max(1);
         (p.repeat.max(1) as usize) * n
     }).sum();
     let mut base: usize = 0;
@@ -667,7 +667,7 @@ fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, 
         };
 
         let pipeline_name = if pipeline.name.trim().is_empty() { format!("Pipeline {}", i + 1) } else { pipeline.name.clone() };
-        let real_count = pipeline.recipe.iter().filter(|op| op.id != "seed").count().max(1);
+        let real_count = pipeline.recipe.iter().filter(|op| op.id != "seed" && op.id != "note").count().max(1);
         let pipeline_steps = (pipeline.repeat.max(1) as usize) * real_count;
         let p_progress = |done: usize, _local_total: usize, msg: &str, module: &str| {
             let global_done = base + done;
@@ -861,7 +861,11 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
         clear_rng_seed();
         for pl in &pipelines {
             if let Some(seed_op) = pl.recipe.iter().find(|op| op.id == "seed") {
-                let v = seed_op.args.get("value").and_then(|v| v.as_i64()).unwrap_or(42);
+                let v = match seed_op.args.get("value") {
+                    Some(Value::Number(n)) => n.as_i64().unwrap_or(42),
+                    Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(42),
+                    _ => 42,
+                };
                 set_rng_seed(v as u64);
                 break;
             }

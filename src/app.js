@@ -66,6 +66,12 @@ function autosizeInput(input) {
   input.style.width = Math.ceil(textWidth + chrome) + 'px';
 }
 
+function autosizeTextarea(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+
 async function initClient() {
   // No-op in desktop mode (no backend session)
 }
@@ -202,7 +208,9 @@ function renderRecipeStep(item, index, pipelineId) {
                 ? `<input type="range" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
                     value="${item.args[arg.name]}" min="${arg.min}" max="${arg.max}" step="1" />
                     <span class="range-value">${item.args[arg.name]}</span>`
-                : `<input type="text" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
+                : arg.type === 'textarea'
+                  ? `<textarea name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" rows="1" placeholder="Write a note...">${String(item.args[arg.name] ?? '')}</textarea>`
+                  : `<input type="text" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
                     value="${item.args[arg.name]}" 
                     placeholder="${arg.min !== undefined ? `${arg.min}:${arg.max}` : 'min:max'}"
                     autocomplete="off" />`
@@ -393,7 +401,7 @@ function setupRecipeStepEvents() {
     });
   });
   
-  document.querySelectorAll('.recipe-step-args input, .recipe-step-args select').forEach(input => {
+  document.querySelectorAll('.recipe-step-args input, .recipe-step-args select, .recipe-step-args textarea').forEach(input => {
     const handleChange = () => {
       const index = parseInt(input.dataset.index);
       const pipelineId = parseInt(input.dataset.pipeline);
@@ -410,12 +418,14 @@ function setupRecipeStepEvents() {
       }, 300);
     };
     
-    autosizeInput(input);
+    if (input.tagName !== 'TEXTAREA') autosizeInput(input);
+    if (input.tagName === 'TEXTAREA') autosizeTextarea(input);
 
     input.addEventListener('change', handleChange);
     input.addEventListener('input', () => {
       handleChange();
-      autosizeInput(input);
+      if (input.tagName !== 'TEXTAREA') autosizeInput(input);
+      if (input.tagName === 'TEXTAREA') autosizeTextarea(input);
     });
   });
   
@@ -910,7 +920,8 @@ document.getElementById('menu-modal').addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const recipeStep = e.target.closest('.recipe-step');
-    if (recipeStep || e.target.classList.contains('pipeline-repeat-input')) {
+    const isTextarea = e.target.matches('textarea');
+    if (!isTextarea && (recipeStep || e.target.classList.contains('pipeline-repeat-input'))) {
       e.target.blur();
       triggerAutoBake();
     } else if (!e.target.matches('input, select, textarea')) {

@@ -16,6 +16,20 @@
     ]
   },
   {
+    "id": "note",
+    "name": "Note",
+    "category": "Utility",
+    "description": "A text note (does not affect processing)",
+    "args": [
+      {
+        "name": "text",
+        "label": "Note",
+        "type": "textarea",
+        "default": ""
+      }
+    ]
+  },
+  {
     "id": "resize",
     "name": "Resize",
     "category": "Transform",
