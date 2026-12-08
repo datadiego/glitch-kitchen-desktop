@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -11,6 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(0); // 0 = auto
+static CANCEL: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -280,6 +281,22 @@ pub fn build_magick_command(operations: &[OperationRecipe]) -> Vec<String> {
                     parts.extend(["+append".into(), "-write".into(), "mpr:palette".into(), "+delete".into(), ")".into(), "-remap".into(), "mpr:palette".into()]);
                 }
             }
+            "convert-jpg" => {
+                let quality = get_i64(&args, "quality").clamp(1, 100);
+                let sampling = get_str(&args, "sampling");
+                let interlace = get_str(&args, "interlace");
+                let strip = get_str(&args, "strip");
+                let flatten = get_str(&args, "flatten");
+                let background = get_str(&args, "background");
+                if flatten == "true" {
+                    let hex = if background.starts_with('#') { background } else { format!("#{}", background) };
+                    parts.extend(["-background".into(), hex, "-alpha".into(), "remove".into(), "-alpha".into(), "off".into()]);
+                }
+                if !sampling.is_empty() { parts.extend(["-sampling-factor".into(), sampling]); }
+                if !interlace.is_empty() && interlace != "None" { parts.extend(["-interlace".into(), interlace]); }
+                if strip == "true" { parts.push("-strip".into()); }
+                parts.extend(["-quality".into(), quality.to_string()]);
+            }
             _ => { /* unknown op, ignore */ }
         }
     }
@@ -367,6 +384,11 @@ async fn load_pipelines_file(app: tauri::AppHandle) -> Result<Option<Value>, Str
     let content = fs::read_to_string(src_path).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
     Ok(Some(value))
+}
+
+#[tauri::command]
+fn cancel_processing() {
+    CANCEL.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -472,14 +494,37 @@ fn make_beep_wav(freq_hz: f32, duration_ms: u32, volume: f32) -> Vec<u8> {
 }
 
 fn run_magick(args: &[String]) -> Result<(), String> {
+    if CANCEL.load(Ordering::Relaxed) { return Err("Cancelled".to_string()); }
     let threads = magick_threads();
-    let out = Command::new("magick")
+    let mut child = Command::new("magick")
         .args(args)
         .env("MAGICK_THREAD_LIMIT", &threads)
         .env("OMP_NUM_THREADS", &threads)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Failed to run magick: {}", e))?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).to_string()) }
+
+    loop {
+        if CANCEL.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Cancelled".to_string());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if status.success() { return Ok(()); }
+                let mut stderr = String::new();
+                if let Some(mut s) = child.stderr.take() {
+                    use std::io::Read;
+                    let _ = s.read_to_string(&mut stderr);
+                }
+                return Err(if stderr.trim().is_empty() { "magick failed".into() } else { stderr });
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)),
+            Err(e) => return Err(format!("Failed to wait for magick: {}", e)),
+        }
+    }
 }
 
 fn run_magick_output(args: &[String]) -> Result<String, String> {
@@ -495,60 +540,44 @@ fn run_magick_output(args: &[String]) -> Result<String, String> {
 
 fn is_gif(path: &str) -> bool { path.to_lowercase().ends_with(".gif") }
 
-fn has_quality(recipe: &[OperationRecipe]) -> bool { recipe.iter().any(|op| op.id == "quality") }
+fn has_quality(recipe: &[OperationRecipe]) -> bool { recipe.iter().any(|op| op.id == "quality" || op.id == "convert-jpg") }
 fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
-    recipe.iter().find(|op| op.id == "format").and_then(|op| op.args.get("type")).and_then(|v| v.as_str()).map(|s| s.to_string())
+    recipe.iter().rev().find_map(|op| {
+        if op.id == "format" { op.args.get("type").and_then(|v| v.as_str()).map(|s| s.to_string()) }
+        else if op.id == "convert-jpg" { Some("jpg".to_string()) }
+        else { None }
+    })
 }
 
-fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, _final_ext: &str, client_dir: &Path) -> Result<String, String> {
+fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, final_ext: &str, client_dir: &Path) -> Result<String, String> {
     if pipeline.recipe.is_empty() { return Ok(input.to_string()); }
     let repeat = pipeline.repeat.max(1);
 
-    // Optimization: collapse repeats into fewer magick invocations.
-    // Each repeat used to be 1 process + 1 encode/decode. Now we batch repeats into chunks,
-    // preserving per-iteration random resolution (build_magick_command resolves randoms on each call).
-    // Chunking avoids OS arg-length limits on very large loops.
-    // Estimate args per iteration; keep chunks comfortably under arg/size limits.
-    // (build once just to estimate size; actual args are built per-iteration to preserve randoms)
-    let per_iter = build_magick_command(&pipeline.recipe).len().max(1);
-    let chunk_size = (2000 / per_iter).clamp(1, 200) as u32;
-
-    if repeat <= chunk_size {
-        let mut magick_args: Vec<String> = vec![input.to_string()];
-        for _ in 0..repeat {
-            magick_args.extend(build_magick_command(&pipeline.recipe));
-        }
-        magick_args.push(output_path.to_string());
-        run_magick(&magick_args)?;
-        return Ok(output_path.to_string());
-    }
-
     let mut current = input.to_string();
     let mut temp_files: Vec<PathBuf> = Vec::new();
-    let mut done: u32 = 0;
-    while done < repeat {
-        let n = (repeat - done).min(chunk_size);
-        let is_last = done + n >= repeat;
+    for i in 0..repeat {
+        if CANCEL.load(Ordering::Relaxed) {
+            for f in &temp_files { let _ = fs::remove_file(f); }
+            return Err("Cancelled".to_string());
+        }
+        let is_last = i == repeat - 1;
         let temp_output = if is_last {
             output_path.to_string()
         } else {
-            // Use MIFF for intermediate chunks: faster/lossless than re-encoding PNG/JPG.
-            let p = client_dir.join(format!("temp-{}-{}.miff", uid(), done));
+            // Preserve format between iterations so lossy codecs (JPEG) accumulate artifacts.
+            let p = client_dir.join(format!("temp-{}-{}.{}", uid(), i, final_ext));
             temp_files.push(p.clone());
             p.to_string_lossy().to_string()
         };
 
         let mut magick_args: Vec<String> = vec![current.clone()];
-        for _ in 0..n {
-            magick_args.extend(build_magick_command(&pipeline.recipe));
-        }
+        magick_args.extend(build_magick_command(&pipeline.recipe));
         magick_args.push(temp_output.clone());
         if let Err(e) = run_magick(&magick_args) {
             for f in &temp_files { let _ = fs::remove_file(f); }
             return Err(e);
         }
         if !is_last { current = temp_output; }
-        done += n;
     }
     for f in &temp_files { let _ = fs::remove_file(f); }
     Ok(output_path.to_string())
@@ -556,9 +585,13 @@ fn process_pipeline(pipeline: &Pipeline, input: &str, output_path: &str, _final_
 
 fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, final_ext: &str, client_dir: &Path) -> Result<String, String> {
     let mut current = input_file.to_string();
-    for i in 0..pipelines.len() {
-        let pipeline = &pipelines[i];
-        let next = pipelines.get(i+1);
+    let mut temp_files: Vec<PathBuf> = Vec::new();
+    let active: Vec<&Pipeline> = pipelines.iter().filter(|p| !p.recipe.is_empty()).collect();
+
+    for i in 0..active.len() {
+        let pipeline = active[i];
+        let is_last = i == active.len() - 1;
+        let next = if is_last { None } else { Some(active[i + 1]) };
         let pipeline_has_quality = has_quality(&pipeline.recipe);
         let pipeline_has_format = format_arg(&pipeline.recipe);
         let next_has_format = next.and_then(|p| format_arg(&p.recipe));
@@ -566,9 +599,26 @@ fn apply_pipelines(input_file: &str, pipelines: &[Pipeline], output_path: &str, 
         let pipeline_ext = pipeline_has_format.clone()
             .unwrap_or_else(|| if pipeline_has_quality { "jpg".into() } else { next_has_format.unwrap_or_else(|| if next_has_quality { "jpg".into() } else { final_ext.into() }) });
 
-        let result = process_pipeline(pipeline, &current, output_path, &pipeline_ext, client_dir)?;
-        current = result;
+        let target = if is_last {
+            output_path.to_string()
+        } else {
+            let p = client_dir.join(format!("pipeline-{}-{}.{}", uid(), i, pipeline_ext));
+            let s = p.to_string_lossy().to_string();
+            temp_files.push(p);
+            s
+        };
+
+        match process_pipeline(pipeline, &current, &target, &pipeline_ext, client_dir) {
+            Ok(result) => current = result,
+            Err(e) => {
+                for f in &temp_files { let _ = fs::remove_file(f); }
+                return Err(e);
+            }
+        }
     }
+
+    for f in &temp_files { let _ = fs::remove_file(f); }
+
     if current == input_file {
         run_magick(&[current.clone(), output_path.to_string()])?;
     }
@@ -606,6 +656,7 @@ fn process_gif_animated(input_file: &str, pipelines: &[Pipeline], output_path: &
         let max_jobs = std::thread::available_parallelism().map(|n| n.get().clamp(2, 4)).unwrap_or(2);
         let mut i = 0;
         while i < frames.len() {
+            if CANCEL.load(Ordering::Relaxed) { return Err("Cancelled".to_string()); }
             let end = (i + max_jobs).min(frames.len());
             let mut handles = Vec::new();
             for idx in i..end {
@@ -727,6 +778,7 @@ fn emit_progress(app: &tauri::AppHandle, done: usize, total: usize, message: &st
 
 #[tauri::command]
 async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelines: Vec<Pipeline>) -> ProcessResult {
+    CANCEL.store(false, Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
         let dir = work_dir();
         if let Err(e) = fs::create_dir_all(&dir) { return err(e.to_string()); }
@@ -769,6 +821,9 @@ async fn process_images(app: tauri::AppHandle, input_paths: Vec<String>, pipelin
         let mut outputs: Vec<String> = Vec::new();
         let mut errors: Vec<String> = Vec::new();
         for (index, path) in input_paths.iter().enumerate() {
+            if CANCEL.load(Ordering::Relaxed) {
+                return err("Cancelled");
+            }
             emit_progress(&app, index, total, &format!("Processing image {}/{}...", index + 1, total));
             let is_gif_input = is_gif(path);
             let last_recipe = pipelines.last().map(|p| p.recipe.as_slice()).unwrap_or(&[]);
@@ -833,7 +888,8 @@ pub fn run() {
             load_pipelines_file,
             read_image_bytes,
             play_beep,
-            send_notification
+            send_notification,
+            cancel_processing
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

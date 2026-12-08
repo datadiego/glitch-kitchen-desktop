@@ -1014,6 +1014,36 @@ header p {
   cursor: wait;
 }
 
+.bake-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.bake-row .bake-btn {
+  flex: 1;
+}
+
+.stop-btn {
+  height: 2.4em;
+  padding: 0 1rem;
+  font-size: inherit;
+  background: transparent;
+  border: 1px solid #a33;
+  color: #ff7777;
+  cursor: pointer;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.stop-btn:hover {
+  background: rgba(255, 80, 80, 0.12);
+}
+
+.stop-btn[hidden] {
+  display: none !important;
+}
+
 .output-hint {
   color: var(--text-dim);
 }

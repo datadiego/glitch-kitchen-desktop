@@ -84,28 +84,6 @@
     ]
   },
   {
-    "id": "sampling",
-    "name": "Sampling Factor",
-    "category": "Compression",
-    "description": "Set chroma subsampling for JPEG compression",
-    "args": [
-      {
-        "name": "factor",
-        "label": "Factor",
-        "type": "select",
-        "default": "4:2:0",
-        "options": [
-          "1:1:1",
-          "4:1:1",
-          "4:2:0",
-          "4:2:2",
-          "4:4:0",
-          "4:4:4"
-        ]
-      }
-    ]
-  },
-  {
     "id": "quality",
     "name": "Quality",
     "category": "Compression",
@@ -118,26 +96,6 @@
         "default": 85,
         "min": 1,
         "max": 100
-      }
-    ]
-  },
-  {
-    "id": "format",
-    "name": "Format",
-    "category": "Output",
-    "description": "Set output format",
-    "args": [
-      {
-        "name": "type",
-        "label": "Format",
-        "type": "select",
-        "default": "png",
-        "options": [
-          "png",
-          "jpg",
-          "webp",
-          "gif"
-        ]
       }
     ]
   },
@@ -712,7 +670,7 @@
         "name": "amount",
         "label": "Amount",
         "type": "number",
-        "default": 50,
+        "default": 1,
         "min": -100,
         "max": 100
       }
@@ -922,6 +880,72 @@
           "true",
           "false"
         ]
+      }
+    ]
+  },
+  {
+    "id": "convert-jpg",
+    "name": "Convert JPG",
+    "category": "Output",
+    "description": "Render/export as JPEG with format options",
+    "args": [
+      {
+        "name": "quality",
+        "label": "Quality",
+        "type": "number",
+        "default": 85,
+        "min": 1,
+        "max": 100
+      },
+      {
+        "name": "sampling",
+        "label": "Sampling",
+        "type": "select",
+        "default": "4:2:0",
+        "options": [
+          "4:4:4",
+          "4:2:2",
+          "4:2:0",
+          "4:4:0",
+          "4:1:1"
+        ]
+      },
+      {
+        "name": "interlace",
+        "label": "Interlace",
+        "type": "select",
+        "default": "None",
+        "options": [
+          "None",
+          "JPEG",
+          "Plane"
+        ]
+      },
+      {
+        "name": "strip",
+        "label": "Strip metadata",
+        "type": "select",
+        "default": "false",
+        "options": [
+          "false",
+          "true"
+        ]
+      },
+      {
+        "name": "flatten",
+        "label": "Flatten alpha",
+        "type": "select",
+        "default": "true",
+        "options": [
+          "true",
+          "false"
+        ]
+      },
+      {
+        "name": "background",
+        "label": "Background",
+        "type": "color",
+        "default": "#FFFFFF"
       }
     ]
   }

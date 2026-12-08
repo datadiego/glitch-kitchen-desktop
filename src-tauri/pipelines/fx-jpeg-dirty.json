@@ -1,0 +1,36 @@
+{
+  "pipelines": [
+    {
+      "id": 1,
+      "name": "JPEG Dirty",
+      "repeat": 30,
+      "recipe": [
+        {
+          "id": "noise",
+          "args": {
+            "type": "RandomThreshold",
+            "amount": "1:15",
+            "high": "60:100"
+          }
+        },
+        {
+          "id": "sharpen",
+          "args": {
+            "radius": "0.5:2"
+          }
+        },
+        {
+          "id": "convert-jpg",
+          "args": {
+            "quality": "1:8",
+            "sampling": "4:2:0",
+            "interlace": "JPEG",
+            "strip": "true",
+            "flatten": "true",
+            "background": "#FFFFFF"
+          }
+        }
+      ]
+    }
+  ]
+}

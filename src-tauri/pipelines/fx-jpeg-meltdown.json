@@ -1,0 +1,30 @@
+{
+  "pipelines": [
+    {
+      "id": 1,
+      "name": "JPEG Meltdown",
+      "repeat": 20,
+      "recipe": [
+        {
+          "id": "noise",
+          "args": {
+            "type": "RandomColor",
+            "amount": "10:30",
+            "high": 80
+          }
+        },
+        {
+          "id": "convert-jpg",
+          "args": {
+            "quality": "2:12",
+            "sampling": "4:2:0",
+            "interlace": "None",
+            "strip": "true",
+            "flatten": "true",
+            "background": "#FFFFFF"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -738,6 +738,8 @@ async function bake() {
   if (btn.disabled || btn.classList.contains('loading')) return;
   
   document.title = 'baking...';
+  const stopBtn = document.getElementById('stop-btn');
+  if (stopBtn) { stopBtn.hidden = false; stopBtn.disabled = false; }
   
   btn.disabled = true;
   btn.classList.add('loading');
@@ -805,18 +807,20 @@ async function bake() {
       playNotificationSound();
       void notifyBakeComplete(true, 'Bake complete');
     } else {
-      outputEl.innerHTML = `<span class="error-msg">Error: ${data.error}</span>`;
+      const cancelled = String(data.error || '').toLowerCase().includes('cancel');
+      outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? 'Cancelled.' : `Error: ${data.error}`}</span>`;
       outputEl.classList.add('error');
       outputPaths = [];
       updateOutputButtons();
-      void notifyBakeComplete(false, `Bake failed: ${data.error || 'unknown error'}`);
+      if (!cancelled) void notifyBakeComplete(false, `Bake failed: ${data.error || 'unknown error'}`);
     }
   } catch (err) {
-    outputEl.innerHTML = `<span class="error-msg">Error: ${err.message}</span>`;
+    const cancelled = String(err?.message || err || '').toLowerCase().includes('cancel');
+    outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? 'Cancelled.' : `Error: ${err.message || err}`}</span>`;
     outputEl.classList.add('error');
     outputPaths = [];
     updateOutputButtons();
-    void notifyBakeComplete(false, `Bake failed: ${err.message || err}`);
+    if (!cancelled) void notifyBakeComplete(false, `Bake failed: ${err.message || err}`);
   } finally {
     clearInterval(interval);
     if (typeof unlistenProgress === 'function') { try { unlistenProgress(); } catch (_) {} }
@@ -825,6 +829,8 @@ async function bake() {
     btn.classList.remove('loading');
     btn.textContent = 'Bake!';
     btn.disabled = false;
+    const stopBtn = document.getElementById('stop-btn');
+    if (stopBtn) { stopBtn.hidden = true; stopBtn.disabled = false; }
     document.title = 'ready!';
     downloadBtn.disabled = !outputPaths.length;
     useOutputBtn.disabled = !outputPaths.length;
@@ -834,6 +840,11 @@ async function bake() {
 document.getElementById('search').addEventListener('input', renderOperations);
 document.getElementById('image-input').addEventListener('change', handleImageUpload);
 document.getElementById('bake-btn').addEventListener('click', bake);
+document.getElementById('stop-btn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('stop-btn');
+  if (btn) btn.disabled = true;
+  try { await invoke('cancel_processing'); } catch (e) { console.error(e); }
+});
 document.getElementById('add-pipeline-btn').addEventListener('click', addPipeline);
 document.getElementById('auto-bake').addEventListener('change', () => {
   triggerAutoBake();
