@@ -785,7 +785,15 @@ fn pipelines_dir_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
     out
 }
 
-fn resolve_pipelines_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn resolve_pipelines_dir(app: &tauri::AppHandle, custom_dir: Option<&str>) -> Option<PathBuf> {
+    // If user configured a directory, use it (if it exists).
+    if let Some(d) = custom_dir {
+        let d = d.trim();
+        if !d.is_empty() {
+            let p = PathBuf::from(d);
+            if p.is_dir() { return Some(p); }
+        }
+    }
     // Use a single source dir to avoid "ghost" presets from merged locations.
     // Prefer the first existing candidate that contains pipeline json files.
     let mut first_existing: Option<PathBuf> = None;
@@ -802,9 +810,9 @@ fn resolve_pipelines_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-fn list_pipelines(app: tauri::AppHandle) -> Vec<String> {
+fn list_pipelines(app: tauri::AppHandle, dir: Option<String>) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
-    if let Some(dir) = resolve_pipelines_dir(&app) {
+    if let Some(dir) = resolve_pipelines_dir(&app, dir.as_deref()) {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -821,12 +829,12 @@ fn list_pipelines(app: tauri::AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-fn read_pipeline(name: String, app: tauri::AppHandle) -> Result<Value, String> {
+fn read_pipeline(name: String, app: tauri::AppHandle, dir: Option<String>) -> Result<Value, String> {
     // prevent path traversal
     if name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Invalid pipeline name".into());
     }
-    let dir = resolve_pipelines_dir(&app).ok_or_else(|| "Pipelines directory not found".to_string())?;
+    let dir = resolve_pipelines_dir(&app, dir.as_deref()).ok_or_else(|| "Pipelines directory not found".to_string())?;
     let path = dir.join(&name);
     if !path.is_file() {
         return Err("Unknown pipeline".into());

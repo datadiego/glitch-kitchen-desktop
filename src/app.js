@@ -132,7 +132,7 @@ function renderPipelines() {
       </div>
       <div class="recipe-dropzone" data-pipeline="${pipeline.id}">
         ${pipeline.recipe.length === 0 
-          ? '<div class="recipe-hint">Drag operations here or double-click</div>'
+          ? `<div class="recipe-hint">${window.t ? t('pipelines.drop_hint') : 'Drag operations here or double-click'}</div>`
           : pipeline.recipe.map((item, index) => renderRecipeStep(item, index, pipeline.id)).join('')
         }
       </div>
@@ -190,16 +190,17 @@ function renderRecipeStep(item, index, pipelineId) {
   const colorsArg = op.args.find(arg => arg.type === 'colors');
   const otherArgs = op.args.filter(arg => arg.type !== 'colors');
   
+  const opName = window.tOpName ? tOpName(op.id, op.name) : op.name;
   return `
     <div class="recipe-step" data-index="${index}" data-pipeline="${pipelineId}">
       <span class="recipe-step-num">${index + 1}</span>
-      <span class="recipe-step-name">${op.name}</span>
+      <span class="recipe-step-name">${opName}</span>
       <div class="recipe-step-args">
         ${otherArgs.map(arg => {
           const hideLabel = otherArgs.length === 1 && arg.label.trim().toLowerCase() === op.name.trim().toLowerCase();
           return `
           <div class="arg-inline">
-            ${hideLabel ? '' : `<label>${arg.label}:</label>`}
+            ${hideLabel ? '' : `<label>${(window.tArgLabel ? tArgLabel(op.id, arg.name, arg.label) : arg.label)}:</label>`}
             ${arg.type === 'select' 
               ? `<select name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}">
                   ${arg.options.map(opt => `<option value="${opt}" ${item.args[arg.name] === opt ? 'selected' : ''}>${opt}</option>`).join('')}
@@ -209,7 +210,7 @@ function renderRecipeStep(item, index, pipelineId) {
                     value="${item.args[arg.name]}" min="${arg.min}" max="${arg.max}" step="1" />
                     <span class="range-value">${item.args[arg.name]}</span>`
                 : arg.type === 'textarea'
-                  ? `<textarea name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" rows="1" placeholder="Write a note...">${String(item.args[arg.name] ?? '')}</textarea>`
+                  ? `<textarea name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" rows="1" placeholder="${window.t ? t('note.placeholder') : 'Write a note...'}">${String(item.args[arg.name] ?? '')}</textarea>`
                   : `<input type="text" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
                     value="${item.args[arg.name]}" 
                     placeholder="${arg.min !== undefined ? `${arg.min}:${arg.max}` : 'min:max'}"
@@ -231,7 +232,7 @@ function renderRecipeStep(item, index, pipelineId) {
                     <button class="remove-color" type="button" ${colors.length <= 2 ? 'disabled' : ''}>×</button>
                   </div>
                 `).join('')}</div>
-                <button class="add-color-btn" type="button" ${colors.length >= maxColors ? 'disabled' : ''}>+ Add Color</button>
+                <button class="add-color-btn" type="button" ${colors.length >= maxColors ? 'disabled' : ''}>${window.t ? t('ui.add_color') : '+ Add Color'}</button>
               </div>
             </div>
           `;
@@ -557,15 +558,20 @@ function renderOperations() {
   const searchTerm = document.getElementById('search').value.toLowerCase();
   
   operations
-    .filter(op => op.name.toLowerCase().includes(searchTerm))
+    .map(op => {
+      const name = window.tOpName ? tOpName(op.id, op.name) : op.name;
+      const desc = window.tOpDesc ? tOpDesc(op.id, op.description) : op.description;
+      return { op, name, desc };
+    })
+    .filter(x => x.name.toLowerCase().includes(searchTerm) || x.op.name.toLowerCase().includes(searchTerm) || x.desc.toLowerCase().includes(searchTerm))
     .sort((a, b) => a.name.localeCompare(b.name))
-    .forEach(op => {
+    .forEach(({ op, name, desc }) => {
       const item = document.createElement('div');
       item.className = 'op-item';
       item.dataset.id = op.id;
       item.innerHTML = `
-        <h4>${op.name}</h4>
-        <p>${op.description}</p>
+        <h4>${name}</h4>
+        <p>${desc}</p>
       `;
       
       item.addEventListener('dblclick', () => {
@@ -621,6 +627,21 @@ function updateOutputButtons() {
   useOutputBtn.disabled = !hasOutput;
 }
 
+function translateProgressMessage(msg) {
+  if (!msg || !window.t) return msg;
+  if (msg === 'Starting') return t('progress.starting');
+  if (msg === 'Done') return t('progress.done');
+  if (msg === 'Creating animation') return t('progress.creating_animation');
+  if (msg === 'Processing animation frames') return t('progress.processing_frames');
+  let m = msg.match(/^Processing image (\d+)\/(\d+)$/);
+  if (m) return t('progress.processing_image', {n: m[1], total: m[2]});
+  m = msg.match(/^(\[.*?\] )?Repeat (\d+)\/(\d+)$/);
+  if (m) return `${m[1] || ''}${(window.getCurrentLang && getCurrentLang()==='es') ? 'Repetición' : 'Repeat'} ${m[2]}/${m[3]}`;
+  m = msg.match(/^GIF frame (\d+)\/(\d+)$/);
+  if (m) return `${(window.getCurrentLang && getCurrentLang()==='es') ? 'Frame GIF' : 'GIF frame'} ${m[1]}/${m[2]}`;
+  return msg;
+}
+
 function triggerAutoBake() {
   if (document.getElementById('auto-bake')?.checked && inputFilenames.length > 0 && pipelines.some(p => p.recipe.length > 0)) {
     bake();
@@ -645,10 +666,10 @@ async function playNotificationSound() {
 async function notifyBakeComplete(success, message) {
   if (!document.getElementById('notify-enabled')?.checked) return;
   try {
-    await invoke('send_notification', {
-      title: success ? 'Glitch Kitchen' : 'Glitch Kitchen - Error',
-      body: message
-    });
+    const title = success
+      ? (window.t ? t('notify.complete_title') : 'Bake complete')
+      : (window.t ? t('notify.failed_title') : 'Bake failed');
+    await invoke('send_notification', { title, body: message });
   } catch (err) {
     console.log('Notification unavailable:', err);
   }
@@ -747,7 +768,7 @@ async function bake() {
   const btn = document.getElementById('bake-btn');
   if (btn.disabled || btn.classList.contains('loading')) return;
   
-  document.title = 'baking...';
+  document.title = (window.t ? t('bake.baking_title') : 'baking...');
   const stopBtn = document.getElementById('stop-btn');
   if (stopBtn) { stopBtn.hidden = false; stopBtn.disabled = false; }
   const progressOverlay = document.getElementById('progress-overlay');
@@ -768,7 +789,7 @@ async function bake() {
   useOutputBtn.disabled = true;
   
   let randomStr = Math.random().toString(36).slice(2, 10);
-  let progressMsg = 'Baking...';
+  let progressMsg = (window.t ? t('bake.baking') : 'Baking...');
   let bakeBtnText = randomStr;
   btn.textContent = randomStr;
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*▓▒░⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬╱╲╳';
@@ -781,7 +802,7 @@ async function bake() {
     }
     randomStr = next.join('');
     // keep animating only when no real percent is being shown
-    if (!String(bakeBtnText).startsWith('Baking ')) btn.textContent = randomStr;
+    if (!String(bakeBtnText).match(/\d+%/)) btn.textContent = randomStr;
   }, 16);
 
   let unlistenProgress = null;
@@ -821,7 +842,7 @@ async function bake() {
           else pctEl.textContent = '...';
         }
         if (shownPct != null) {
-          bakeBtnText = `Baking ${shownPct}%`;
+          bakeBtnText = (window.t ? `${t('bake.baking').replace('...','').replace('…','').trim()} ${shownPct}%` : `Baking ${shownPct}%`);
           btn.textContent = bakeBtnText;
         }
       });
@@ -857,33 +878,38 @@ async function bake() {
       outputEl.classList.remove('error');
       updateOutputButtons();
       playNotificationSound();
-      void notifyBakeComplete(true, 'Bake complete');
+      const doneMsg = (outputPaths.length > 1 && window.t) ? t('notify.complete_multi_body', {n: outputPaths.length}) : (window.t ? t('notify.complete_body') : 'Your image is ready.');
+      void notifyBakeComplete(true, doneMsg);
     } else {
       const cancelled = String(data.error || '').toLowerCase().includes('cancel');
-      outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? 'Cancelled.' : `Error: ${data.error}`}</span>`;
+      const cancelledMsg = window.t ? t('bake.cancelled') : 'Cancelled.';
+      const errMsg = window.t ? t('bake.error', {msg: data.error}) : `Error: ${data.error}`;
+      outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? cancelledMsg : errMsg}</span>`;
       outputEl.classList.add('error');
       outputPaths = [];
       updateOutputButtons();
-      if (!cancelled) void notifyBakeComplete(false, `Bake failed: ${data.error || 'unknown error'}`);
+      if (!cancelled) void notifyBakeComplete(false, window.t ? t('notify.failed_body') : `Bake failed: ${data.error || 'unknown error'}`);
     }
   } catch (err) {
     const cancelled = String(err?.message || err || '').toLowerCase().includes('cancel');
-    outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? 'Cancelled.' : `Error: ${err.message || err}`}</span>`;
+    const cancelledMsg = window.t ? t('bake.cancelled') : 'Cancelled.';
+    const errMsg = window.t ? t('bake.error', {msg: (err.message || err)}) : `Error: ${err.message || err}`;
+    outputEl.innerHTML = `<span class="${cancelled ? 'output-hint' : 'error-msg'}">${cancelled ? cancelledMsg : errMsg}</span>`;
     outputEl.classList.add('error');
     outputPaths = [];
     updateOutputButtons();
-    if (!cancelled) void notifyBakeComplete(false, `Bake failed: ${err.message || err}`);
+    if (!cancelled) void notifyBakeComplete(false, window.t ? t('notify.failed_body') : `Bake failed: ${err.message || err}`);
   } finally {
     clearInterval(interval);
     if (typeof unlistenProgress === 'function') { try { unlistenProgress(); } catch (_) {} }
     btn.classList.remove('loading');
-    btn.textContent = 'Bake!';
+    btn.textContent = (window.t ? t('bake') : 'Bake!');
     btn.disabled = false;
     const stopBtn = document.getElementById('stop-btn');
     if (stopBtn) { stopBtn.hidden = true; stopBtn.disabled = false; }
     const progressOverlay = document.getElementById('progress-overlay');
     if (progressOverlay) progressOverlay.hidden = true;
-    document.title = 'ready!';
+    document.title = (window.t ? t('bake.ready') : 'ready!');
     downloadBtn.disabled = !outputPaths.length;
     useOutputBtn.disabled = !outputPaths.length;
   }
@@ -1000,24 +1026,58 @@ document.getElementById('load-btn').addEventListener('click', async () => {
     triggerAutoBake();
   } catch (err) {
     console.error('Failed to load state:', err);
-    alert('Failed to load pipelines');
+    alert(window.t ? t('bake.error', {msg: 'Failed to load pipelines'}) : 'Failed to load pipelines');
   }
 });
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
-    if (document.title === 'ready!') document.title = 'glitch-kitchen';
+    const ready = window.t ? t('bake.ready') : 'ready!';
+    if (document.title === 'ready!' || document.title === ready) document.title = 'glitch-kitchen';
     loadPipelineList();
   }
 });
 window.addEventListener('focus', () => { loadPipelineList(); });
 
+function getPipelinesDir() {
+  return localStorage.getItem('gk_pipelines_dir') || '';
+}
+
+function setPipelinesDir(dir) {
+  if (dir) localStorage.setItem('gk_pipelines_dir', dir);
+  else localStorage.removeItem('gk_pipelines_dir');
+  const el = document.getElementById('pipelines-dir-value');
+  if (el) el.textContent = dir || '';
+}
+
+function initPipelinesDirSetting() {
+  setPipelinesDir(getPipelinesDir());
+  const pick = document.getElementById('pick-pipelines-dir-btn');
+  const clear = document.getElementById('clear-pipelines-dir-btn');
+  if (pick) pick.addEventListener('click', async () => {
+    try {
+      const selected = await window.__TAURI__.dialog.open({ directory: true, multiple: false, title: window.t ? t('settings.pipelines_dir') : 'Pipelines directory' });
+      if (selected) {
+        setPipelinesDir(selected);
+        loadPipelineList();
+      }
+    } catch (err) {
+      console.error('Failed to pick pipelines dir:', err);
+    }
+  });
+  if (clear) clear.addEventListener('click', () => {
+    setPipelinesDir('');
+    loadPipelineList();
+  });
+}
+
 async function loadPipelineList() {
   try {
-    const files = await invoke('list_pipelines');
+    const dir = getPipelinesDir() || null;
+    const files = await invoke('list_pipelines', { dir });
     const select = document.getElementById('pipeline-select');
     const selected = select.dataset.selected || '';
-    select.innerHTML = '<option value="">Load Pipeline</option>';
+    select.innerHTML = `<option value="">${window.t ? t('pipelines.load') : 'Load Pipeline'}</option>`;
     files.forEach(file => {
       const option = document.createElement('option');
       option.value = file;
@@ -1035,7 +1095,8 @@ document.getElementById('pipeline-select').addEventListener('change', async (e) 
   if (!file) return;
   
   try {
-    const state = await invoke('read_pipeline', { name: file });
+    const dir = getPipelinesDir() || null;
+    const state = await invoke('read_pipeline', { name: file, dir });
     if (state.pipelines) {
       pipelines = state.pipelines;
       renderPipelines();
@@ -1125,6 +1186,24 @@ function initTheme() {
 }
 initTheme();
 
+function initLanguage() {
+  const select = document.getElementById('language-select');
+  const lang = window.getCurrentLang ? window.getCurrentLang() : (localStorage.getItem('gk-lang') || 'en');
+  if (select) {
+    select.value = (window.I18N && window.I18N[lang]) ? lang : 'en';
+    select.addEventListener('change', () => {
+      window.setLanguage(select.value);
+      if (window.__renderThreadLimit) window.__renderThreadLimit();
+      updateBakeButton();
+      if (typeof renderOperations === 'function') renderOperations();
+      if (typeof renderPipelines === 'function') renderPipelines();
+    });
+  }
+  window.applyI18n && window.applyI18n();
+  if (window.__renderThreadLimit) window.__renderThreadLimit();
+}
+initLanguage();
+
 function initSettingsToggles() {
   const pairs = [
     ['notify-enabled', 'gk_notify_enabled', false],
@@ -1140,6 +1219,7 @@ function initSettingsToggles() {
   }
 }
 initSettingsToggles();
+initPipelinesDirSetting();
 
 function initBeepVolume() {
   const input = document.getElementById('beep-volume');
@@ -1179,6 +1259,7 @@ async function initThreadLimit() {
   const render = (v) => {
     if (valueEl) valueEl.textContent = v === 0 ? `auto (${maxThreads})` : String(v);
   };
+  window.__renderThreadLimit = () => render(Math.max(0, Math.min(maxThreads, parseInt(input.value, 10) || 0)));
   render(val);
 
   try { await invoke('set_thread_limit', { threads: val }); } catch (_) {}

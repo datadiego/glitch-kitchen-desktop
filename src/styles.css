@@ -1117,6 +1117,34 @@ header p {
   text-align: right;
 }
 
+.setting-actions-inline {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.small-btn {
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.small-btn:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.setting-path-value {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  word-break: break-all;
+  opacity: 0.9;
+}
+
+
 .output-hint {
   color: var(--text-dim);
 }

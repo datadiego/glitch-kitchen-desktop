@@ -12,10 +12,10 @@
     <header>
       <a href="/" id="logo">glitch-kitchen</a>
       <div class="header-actions">
-        <button id="save-btn" class="header-btn">Save</button>
-        <button id="load-btn" class="header-btn">Load</button>
+        <button id="save-btn" class="header-btn" data-i18n="menu.save">Save</button>
+        <button id="load-btn" class="header-btn" data-i18n="menu.load">Load</button>
         <select id="pipeline-select" class="pipeline-select">
-          <option value="">Load Pipeline</option>
+          <option value="" data-i18n="pipelines.load">Load Pipeline</option>
         </select>
       </div>
       <button id="menu-btn" class="menu-btn" aria-label="Settings">
@@ -29,9 +29,9 @@
     <div id="menu-modal" class="modal menu-modal">
       <div class="menu-content">
         <button class="close-menu" id="close-menu">&times;</button>
-        <h2>Settings</h2>
+        <h2 data-i18n="settings.title">Settings</h2>
         <label class="setting-item">
-          <span>Theme</span>
+          <span data-i18n="settings.theme">Theme</span>
           <select id="theme-select" class="setting-select">
             <option value="dark">Dark</option>
             <option value="light">Light</option>
@@ -40,27 +40,44 @@
           </select>
         </label>
         <label class="setting-item">
-          <input type="checkbox" id="auto-bake">
-          Auto Bake
-        </label>
-        <label class="setting-item">
-          <input type="checkbox" id="sound-enabled" checked>
-          Sound
-        </label>
-        <label class="setting-item">
-          <input type="checkbox" id="notify-enabled">
-          Desktop notification
+          <span data-i18n="settings.language">Language</span>
+          <select id="language-select" class="setting-select">
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
         </label>
         <div class="setting-item setting-item-col">
           <div class="setting-row-top">
-            <span>Beep volume</span>
+            <span data-i18n="settings.pipelines_dir">Pipelines directory</span>
+            <div class="setting-actions-inline">
+              <button id="pick-pipelines-dir-btn" class="small-btn" type="button" data-i18n="settings.choose">Choose</button>
+              <button id="clear-pipelines-dir-btn" class="small-btn" type="button" data-i18n="settings.clear">Clear</button>
+            </div>
+          </div>
+          <div id="pipelines-dir-value" class="setting-path-value"></div>
+        </div>
+        <label class="setting-item">
+          <input type="checkbox" id="auto-bake">
+          <span data-i18n="settings.auto_bake">Auto Bake</span>
+        </label>
+        <label class="setting-item">
+          <input type="checkbox" id="sound-enabled" checked>
+          <span data-i18n="settings.sound">Sound</span>
+        </label>
+        <label class="setting-item">
+          <input type="checkbox" id="notify-enabled">
+          <span data-i18n="settings.desktop_notifications">Desktop notification</span>
+        </label>
+        <div class="setting-item setting-item-col">
+          <div class="setting-row-top">
+            <span data-i18n="settings.beep_volume">Beep volume</span>
             <span id="beep-volume-value" class="setting-value">10%</span>
           </div>
           <input type="range" id="beep-volume" min="0" max="100" value="10" class="setting-range">
         </div>
         <div class="setting-item setting-item-col">
           <div class="setting-row-top">
-            <span>ImageMagick threads</span>
+            <span data-i18n="settings.im_threads">ImageMagick threads</span>
             <span id="thread-limit-value" class="setting-value">auto</span>
           </div>
           <input type="range" id="thread-limit" min="0" max="8" value="0" class="setting-range">
@@ -72,7 +89,7 @@
     <main>
       <aside class="operations-panel">
         <div class="search-box">
-          <input type="text" id="search" placeholder="Search operations..." autocomplete="off">
+          <input type="text" id="search" data-i18n-placeholder="search.placeholder" placeholder="Search operations..." autocomplete="off">
         </div>
         <div id="operations-list"></div>
       </aside>
@@ -80,24 +97,24 @@
       <section class="recipe-panel">
         <div id="pipelines-container" class="pipelines-wrapper"></div>
         
-        <button id="add-pipeline-btn" class="add-pipeline-btn">+ Add Pipeline</button>
+        <button id="add-pipeline-btn" class="add-pipeline-btn" data-i18n="pipelines.add">+ Add Pipeline</button>
         
         <div class="io-container">
           <div class="input-section">
             <div class="input-area">
               <input type="file" id="image-input" accept="image/*" multiple hidden>
               <div class="input-preview" id="input-preview">
-                <label for="image-input" class="upload-btn">Upload Image</label>
+                <label for="image-input" class="upload-btn" data-i18n="input.upload">Upload Image</label>
               </div>
             </div>
-            <button id="use-output-as-input-btn" class="use-output-btn" disabled>Use Output as Input</button>
+            <button id="use-output-as-input-btn" class="use-output-btn" disabled data-i18n="input.use_output">Use Output as Input</button>
           </div>
           
           <div class="output-section">
             <div class="output-preview" id="output-preview">
-              <span class="output-hint">Output will appear here</span>
+              <span class="output-hint" data-i18n="output.hint">Output will appear here</span>
             </div>
-            <button id="download-output-btn" class="download-btn" disabled>Save as...</button>
+            <button id="download-output-btn" class="download-btn" disabled data-i18n="output.save_as">Save as...</button>
           </div>
         </div>
         
@@ -106,8 +123,8 @@
         </div>
         
         <div class="bake-row">
-          <button id="bake-btn" class="bake-btn" disabled>Bake!</button>
-          <button id="stop-btn" class="stop-btn" hidden>Stop</button>
+          <button id="bake-btn" class="bake-btn" disabled data-i18n="bake">Bake!</button>
+          <button id="stop-btn" class="stop-btn" hidden data-i18n="bake.stop">Stop</button>
         </div>
       </section>
     </main>
@@ -121,6 +138,7 @@
   </div>
 
   <script src="vendor/dragula.min.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
