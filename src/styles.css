@@ -898,6 +898,14 @@ header p {
   justify-content: flex-start;
 }
 
+.output-preview:has(.output-hint) {
+  justify-content: center;
+}
+
+.input-preview {
+  width: 100%;
+}
+
 .output-preview.single img {
   align-self: flex-start;
 }
@@ -970,13 +978,17 @@ header p {
 }
 
 .upload-btn {
-  padding: 0.4rem 1rem;
+  display: block;
+  width: 100%;
+  padding: 0.3rem 0.6rem;
   border: 1px solid var(--border);
   cursor: pointer;
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
   font-size: inherit;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .upload-btn:hover {
