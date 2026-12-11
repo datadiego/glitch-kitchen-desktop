@@ -917,65 +917,228 @@
     "id": "convert-jpg",
     "name": "Convert JPG",
     "category": "Output",
-    "description": "Render/export as JPEG with format options",
+    "description": "Export as JPEG with format options",
     "args": [
       {
         "name": "quality",
         "label": "Quality",
-        "type": "number",
-        "default": 85,
+        "type": "range",
         "min": 1,
-        "max": 100
+        "max": 100,
+        "default": 80
       },
       {
         "name": "sampling",
         "label": "Sampling",
         "type": "select",
-        "default": "4:2:0",
         "options": [
           "4:4:4",
           "4:2:2",
           "4:2:0",
-          "4:4:0",
           "4:1:1"
-        ]
+        ],
+        "default": "4:2:0"
+      },
+      {
+        "name": "dct",
+        "label": "DCT method",
+        "type": "select",
+        "options": [
+          "float",
+          "int",
+          "fast"
+        ],
+        "default": "float"
+      },
+      {
+        "name": "smooth",
+        "label": "Smoothing",
+        "type": "range",
+        "min": 0,
+        "max": 100,
+        "default": 0
       },
       {
         "name": "interlace",
         "label": "Interlace",
         "type": "select",
-        "default": "None",
         "options": [
           "None",
-          "JPEG",
-          "Plane"
-        ]
+          "Plane",
+          "JPEG"
+        ],
+        "default": "None"
       },
       {
         "name": "strip",
         "label": "Strip metadata",
         "type": "select",
-        "default": "false",
         "options": [
-          "false",
-          "true"
-        ]
+          "true",
+          "false"
+        ],
+        "default": "true"
       },
       {
         "name": "flatten",
         "label": "Flatten alpha",
         "type": "select",
-        "default": "true",
         "options": [
           "true",
           "false"
-        ]
+        ],
+        "default": "true"
       },
       {
         "name": "background",
         "label": "Background",
-        "type": "color",
-        "default": "#FFFFFF"
+        "type": "text",
+        "default": "#ffffff"
+      }
+    ]
+  },
+  {
+    "id": "convert-webp",
+    "name": "Convert WebP",
+    "description": "Export as WebP with compression options",
+    "args": [
+      {
+        "name": "quality",
+        "label": "Quality",
+        "type": "range",
+        "min": 0,
+        "max": 100,
+        "default": 75
+      },
+      {
+        "name": "method",
+        "label": "Method",
+        "type": "range",
+        "min": 0,
+        "max": 6,
+        "default": 4
+      },
+      {
+        "name": "lossless",
+        "label": "Lossless",
+        "type": "select",
+        "options": [
+          "false",
+          "true"
+        ],
+        "default": "false"
+      },
+      {
+        "name": "preset",
+        "label": "Preset",
+        "type": "select",
+        "options": [
+          "default",
+          "photo",
+          "picture",
+          "drawing",
+          "icon",
+          "text"
+        ],
+        "default": "default"
+      },
+      {
+        "name": "alpha_quality",
+        "label": "Alpha quality",
+        "type": "range",
+        "min": 0,
+        "max": 100,
+        "default": 100
+      },
+      {
+        "name": "strip",
+        "label": "Strip metadata",
+        "type": "select",
+        "options": [
+          "true",
+          "false"
+        ],
+        "default": "true"
+      }
+    ]
+  },
+  {
+    "id": "convert-png",
+    "name": "Convert PNG",
+    "description": "Export as PNG (optionally palettized/destructive)",
+    "args": [
+      {
+        "name": "palette_colors",
+        "label": "Palette colors (0=off)",
+        "type": "range",
+        "min": 0,
+        "max": 256,
+        "default": 0
+      },
+      {
+        "name": "dither",
+        "label": "Dither",
+        "type": "select",
+        "options": [
+          "None",
+          "FloydSteinberg",
+          "Riemersma"
+        ],
+        "default": "FloydSteinberg"
+      },
+      {
+        "name": "png_quality",
+        "label": "PNG quality (compression)",
+        "type": "range",
+        "min": 0,
+        "max": 100,
+        "default": 75
+      },
+      {
+        "name": "strip",
+        "label": "Strip metadata",
+        "type": "select",
+        "options": [
+          "true",
+          "false"
+        ],
+        "default": "true"
+      }
+    ]
+  },
+  {
+    "id": "convert-gif",
+    "name": "Convert GIF",
+    "description": "Export as GIF with palette options",
+    "args": [
+      {
+        "name": "colors",
+        "label": "Colors",
+        "type": "range",
+        "min": 2,
+        "max": 256,
+        "default": 64
+      },
+      {
+        "name": "dither",
+        "label": "Dither",
+        "type": "select",
+        "options": [
+          "FloydSteinberg",
+          "Riemersma",
+          "None"
+        ],
+        "default": "FloydSteinberg"
+      },
+      {
+        "name": "strip",
+        "label": "Strip metadata",
+        "type": "select",
+        "options": [
+          "true",
+          "false"
+        ],
+        "default": "true"
       }
     ]
   }

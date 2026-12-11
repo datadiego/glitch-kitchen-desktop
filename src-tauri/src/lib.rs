@@ -311,6 +311,8 @@ pub fn build_magick_command(operations: &[OperationRecipe]) -> Vec<String> {
             "convert-jpg" => {
                 let quality = get_i64(&args, "quality").clamp(1, 100);
                 let sampling = get_str(&args, "sampling");
+                let dct = get_str(&args, "dct");
+                let smooth = get_i64(&args, "smooth").clamp(0, 100);
                 let interlace = get_str(&args, "interlace");
                 let strip = get_str(&args, "strip");
                 let flatten = get_str(&args, "flatten");
@@ -320,9 +322,47 @@ pub fn build_magick_command(operations: &[OperationRecipe]) -> Vec<String> {
                     parts.extend(["-background".into(), hex, "-alpha".into(), "remove".into(), "-alpha".into(), "off".into()]);
                 }
                 if !sampling.is_empty() { parts.extend(["-sampling-factor".into(), sampling]); }
+                if !dct.is_empty() { parts.extend(["-define".into(), format!("jpeg:dct-method={}", dct)]); }
+                if smooth > 0 { parts.extend(["-define".into(), format!("jpeg:smoothing-threshold={}", smooth)]); }
                 if !interlace.is_empty() && interlace != "None" { parts.extend(["-interlace".into(), interlace]); }
                 if strip == "true" { parts.push("-strip".into()); }
                 parts.extend(["-quality".into(), quality.to_string()]);
+            }
+            "convert-webp" => {
+                let quality = get_i64(&args, "quality").clamp(0, 100);
+                let method = get_i64(&args, "method").clamp(0, 6);
+                let lossless = get_str(&args, "lossless");
+                let preset = get_str(&args, "preset");
+                let alpha_quality = get_i64(&args, "alpha_quality").clamp(0, 100);
+                let strip = get_str(&args, "strip");
+                if !preset.is_empty() && preset != "default" { parts.extend(["-define".into(), format!("webp:image-hint={}", preset)]); }
+                parts.extend(["-define".into(), format!("webp:method={}", method)]);
+                parts.extend(["-define".into(), format!("webp:lossless={}", if lossless == "true" { "true" } else { "false" })]);
+                parts.extend(["-define".into(), format!("webp:alpha-quality={}", alpha_quality)]);
+                if strip == "true" { parts.push("-strip".into()); }
+                parts.extend(["-quality".into(), quality.to_string()]);
+            }
+            "convert-png" => {
+                let palette_colors = get_i64(&args, "palette_colors").clamp(0, 256);
+                let dither = get_str(&args, "dither");
+                let png_quality = get_i64(&args, "png_quality").clamp(0, 100);
+                let strip = get_str(&args, "strip");
+                if palette_colors >= 2 {
+                    if dither == "None" { parts.push("+dither".into()); }
+                    else { parts.extend(["-dither".into(), dither]); }
+                    parts.extend(["-colors".into(), palette_colors.to_string()]);
+                }
+                if strip == "true" { parts.push("-strip".into()); }
+                parts.extend(["-quality".into(), png_quality.to_string()]);
+            }
+            "convert-gif" => {
+                let colors = get_i64(&args, "colors").clamp(2, 256);
+                let dither = get_str(&args, "dither");
+                let strip = get_str(&args, "strip");
+                if dither == "None" { parts.push("+dither".into()); }
+                else { parts.extend(["-dither".into(), dither]); }
+                parts.extend(["-colors".into(), colors.to_string()]);
+                if strip == "true" { parts.push("-strip".into()); }
             }
             _ => { /* unknown op, ignore */ }
         }
@@ -572,6 +612,9 @@ fn format_arg(recipe: &[OperationRecipe]) -> Option<String> {
     recipe.iter().rev().find_map(|op| {
         if op.id == "format" { op.args.get("type").and_then(|v| v.as_str()).map(|s| s.to_string()) }
         else if op.id == "convert-jpg" { Some("jpg".to_string()) }
+        else if op.id == "convert-webp" { Some("webp".to_string()) }
+        else if op.id == "convert-png" { Some("png".to_string()) }
+        else if op.id == "convert-gif" { Some("gif".to_string()) }
         else { None }
     })
 }

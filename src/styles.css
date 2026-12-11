@@ -631,6 +631,43 @@ header p {
   color: var(--accent);
 }
 
+.recipe-step-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  min-width: 72px;
+}
+
+.recipe-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.range-mode-btn {
+  padding: 0.05rem 0.35rem;
+  font-size: 0.65rem;
+  line-height: 1.2;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-family: inherit;
+  opacity: 0.85;
+}
+
+.range-mode-btn:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.range-mode-btn.active {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  background: rgba(128,128,128,0.08);
+}
+
 .recipe-step-args {
   display: flex;
   align-items: center;

@@ -191,29 +191,42 @@ function renderRecipeStep(item, index, pipelineId) {
   const otherArgs = op.args.filter(arg => arg.type !== 'colors');
   
   const opName = window.tOpName ? tOpName(op.id, op.name) : op.name;
+  const hasRangeArgs = otherArgs.some(a => a.type === 'range');
+  const manualRanges = !!item.manualRanges;
   return `
     <div class="recipe-step" data-index="${index}" data-pipeline="${pipelineId}">
-      <span class="recipe-step-num">${index + 1}</span>
-      <span class="recipe-step-name">${opName}</span>
+      <div class="recipe-step-left">
+        <div class="recipe-step-head">
+          <span class="recipe-step-num">${index + 1}</span>
+          <span class="recipe-step-name">${opName}</span>
+        </div>
+        ${hasRangeArgs ? `<button class="range-mode-btn ${manualRanges ? 'active' : ''}" data-index="${index}" data-pipeline="${pipelineId}" title="${manualRanges ? (window.t ? t('ui.sliders_mode') : 'Switch to sliders') : (window.t ? t('ui.manual_mode') : 'Switch to manual input')}">${manualRanges ? 'Aa' : '◫'}</button>` : ''}
+      </div>
       <div class="recipe-step-args">
         ${otherArgs.map(arg => {
           const hideLabel = otherArgs.length === 1 && arg.label.trim().toLowerCase() === op.name.trim().toLowerCase();
+          const useManual = manualRanges && arg.type === 'range';
           return `
-          <div class="arg-inline">
+          <div class="arg-inline ${useManual ? 'arg-inline-manual' : ''}">
             ${hideLabel ? '' : `<label>${(window.tArgLabel ? tArgLabel(op.id, arg.name, arg.label) : arg.label)}:</label>`}
             ${arg.type === 'select' 
               ? `<select name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}">
                   ${arg.options.map(opt => `<option value="${opt}" ${item.args[arg.name] === opt ? 'selected' : ''}>${opt}</option>`).join('')}
                  </select>`
-              : arg.type === 'range'
-                ? `<input type="range" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
-                    value="${item.args[arg.name]}" min="${arg.min}" max="${arg.max}" step="1" />
-                    <span class="range-value">${item.args[arg.name]}</span>`
+              : (arg.type === 'range' && !useManual)
+                ? (() => {
+                    const raw = item.args[arg.name];
+                    const num = typeof raw === 'number' ? raw : parseFloat(String(raw));
+                    const sliderVal = Number.isFinite(num) ? Math.min(arg.max, Math.max(arg.min, num)) : arg.default ?? arg.min;
+                    return `<input type="range" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
+                    value="${sliderVal}" min="${arg.min}" max="${arg.max}" step="1" />
+                    <span class="range-value">${raw ?? sliderVal}</span>`;
+                  })()
                 : arg.type === 'textarea'
                   ? `<textarea name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" rows="1" placeholder="${window.t ? t('note.placeholder') : 'Write a note...'}">${String(item.args[arg.name] ?? '')}</textarea>`
                   : `<input type="text" name="${arg.name}" data-index="${index}" data-pipeline="${pipelineId}" 
-                    value="${item.args[arg.name]}" 
-                    placeholder="${arg.min !== undefined ? `${arg.min}:${arg.max}` : 'min:max'}"
+                    value="${item.args[arg.name] ?? ''}" 
+                    placeholder="${arg.min !== undefined ? `${arg.min}:${arg.max} or ${arg.min}..${arg.max}` : 'min:max'}"
                     autocomplete="off" />`
             }
           </div>
@@ -291,6 +304,7 @@ function setupDragula() {
     copy: (el, source) => source === operationsList,
     moves: (el, source, handle) => {
       if (el.classList.contains('pipeline')) return false;
+      if (handle && handle.closest && handle.closest('input, select, textarea, button, .range-mode-btn')) return false;
       return true;
     },
     accepts: (el, source, target) => {
@@ -399,6 +413,19 @@ function setupRecipeStepEvents() {
         updateBakeButton();
         triggerAutoBake();
       }
+    });
+  });
+
+  document.querySelectorAll('.range-mode-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const index = parseInt(btn.dataset.index);
+      const pipelineId = parseInt(btn.dataset.pipeline);
+      const pipeline = pipelines.find(p => p.id === pipelineId);
+      if (!pipeline || !pipeline.recipe[index]) return;
+      pipeline.recipe[index].manualRanges = !pipeline.recipe[index].manualRanges;
+      renderPipelines();
     });
   });
   
